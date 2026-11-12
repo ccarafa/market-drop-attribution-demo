@@ -2,9 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#4354b9">
-  <meta name="description" content="2026 年 7 月 A 股日度异动的归因工作台：市场、行业与个股特有分解，公告、新闻与成交盘口证据，以及样本内校准的原因概率。">
+  <meta name="description" content="2026 年 7 月 A 股日度异动的归因工作台：市场、行业、细分同行与个股特有分解，公告、新闻、同行联动与成交盘口证据，以及样本内校准的原因概率。">
   <title>市场事件归因系统 | 事件归因工作台</title>
-  <link rel="stylesheet" href="assets/study.css?v=20261028-1"><link rel="stylesheet" href="assets/attribution.css?v=20261028-1"><script type="module" src="assets/attribution.js?v=20261028-1"></script>
+  <link rel="stylesheet" href="assets/study.css?v=20261028-1"><link rel="stylesheet" href="assets/attribution.css?v=20261112-1"><script type="module" src="assets/attribution.js?v=20261112-1"></script>
 </head>
 <body>
   <a href="#attr-workspace" class="skip-link">跳到归因工作台</a>
@@ -14,7 +14,7 @@
     <span class="header-note"><i aria-hidden="true"></i>真实历史数据</span>
   </header>
   <main class="page-shell">
-    <div class="page-intro"><div><h1>事件归因工作台</h1><p>每一次日度异动都给出原因：公告、新闻、行业与市场共同因素，或成交盘口本身。</p></div><div class="archive-period"><span>数据覆盖区间</span><strong>2026.07.01 — 07.31</strong><small>日终历史观察</small></div></div>
+    <div class="page-intro"><div><h1>事件归因工作台</h1><p>每一次日度异动都给出原因：公告、新闻、行业与市场共同因素、同行联动与关联公司，或成交盘口本身。</p></div><div class="archive-period"><span>数据覆盖区间</span><strong>2026.07.01 — 07.31</strong><small>日终历史观察</small></div></div>
     <div class="scope-note"><span class="note-icon" aria-hidden="true">i</span><p>原因概率是 2026 年 7 月样本内的经验关联：按同类证据在异动日与非异动日出现频率之比校准，不是因果证明，也未经样本外验证。公告与新闻只展示标题、时间与来源链接。</p><a href="#attr-method">方法与边界</a></div>
     <section class="coverage-strip" aria-label="数据覆盖范围">
       <div><span>股票覆盖</span><strong id="attr-stock-total">—</strong><small>只</small></div><div><span>交易日期</span><strong id="attr-date-total">—</strong><small>日</small></div><div><span>异动事件（超过 2%）</span><strong id="attr-event-total">—</strong><small>个</small></div><div><span>公告元数据</span><strong id="attr-anno-total">—</strong><small>条</small></div><div><span>财经文章</span><strong id="attr-news-total">—</strong><small>篇</small></div>
@@ -37,7 +37,7 @@
         <div id="attr-selection" class="selection-header"><div><span class="section-label">所选事件</span><h2 id="attr-selection-heading">等待归因数据</h2><p>选择左侧事件，查看原因分解与证据。</p></div></div>
         <div id="attr-quality" class="quality-note" hidden></div>
         <section class="decomposition-panel" aria-labelledby="attr-decomp-heading">
-          <div class="panel-heading"><div><h3 id="attr-decomp-heading">收益分解</h3><p id="attr-decomp-caption">市场共同因素、行业共同因素与个股特有部分</p></div></div>
+          <div class="panel-heading"><div><h3 id="attr-decomp-heading">收益分解</h3><p id="attr-decomp-caption">市场、行业、细分同行共同因素与个股特有部分</p></div></div>
           <div id="attr-share-bar" class="share-bar" role="img" aria-label="收益分解尚未载入"></div>
           <dl id="attr-decomp-table" class="decomp-table"></dl>
         </section>
@@ -55,8 +55,8 @@
     <section id="attr-method" class="method-section" aria-labelledby="attr-method-heading">
       <div class="method-title"><div><h2 id="attr-method-heading">方法与边界</h2><p>每个概率都能追溯到样本计数与证据时间。</p></div><a href="#attr-workspace" class="text-link">返回归因工作台</a></div>
       <div class="method-layout">
-        <article><h3>事件与收益分解</h3><p>以当日末次有效价格相对参考前收盘的收益为准，严格超过 2%、3% 或 5%（边界容差 10⁻¹²）记为异动，涨跌分别统计。</p><div class="formula">个股收益 = 市场中位数 + （行业中位数 − 市场中位数） + 个股特有部分</div><p>市场中位数为同日通过口径筛查、剔除本股的样本收益中位数；行业中位数为同一申万一级行业、剔除本股的中位数，行业样本不足 8 只时不计算行业层。同向部分按幅度占比折算为市场与行业份额，其余为个股特有部分。</p></article>
-        <article><h3>证据窗口与概率</h3><p>公告按发布时间落入四个窗口：前一交易日收盘后至当日开盘前、当日交易时段、当日收盘后（只作事后解释）、此前 2 至 5 个交易日。财经文章按本股标签、行业关键词与监管关键词归类。</p><p>对每种证据，在全部筛查后股票日中统计异动日与非异动日的出现频率之比 LR，取 1 − 1/LR 作为该证据可归因的份额，按比例分配个股特有部分。成交盘口类证据始终保留一个最低权重，因此没有公开信息的事件仍会给出成交与盘口原因。</p><p id="attr-calibration-note">载入后显示校准样本规模。</p><a href="docs/ATTRIBUTION_METHOD.md" class="text-link">完整方法说明</a></article>
+        <article><h3>事件与收益分解</h3><p>以当日末次有效价格相对参考前收盘的收益为准，严格超过 2%、3% 或 5%（边界容差 10⁻¹²）记为异动，涨跌分别统计。</p><div class="formula">个股收益 = 市场中位数 + （行业中位数 − 市场中位数） + 细分同行尚未覆盖的部分 + 个股特有部分</div><p>市场中位数为同日通过口径筛查、剔除本股的样本收益中位数；行业中位数为同一申万一级行业、剔除本股的中位数，行业样本不足 8 只时不计算行业层。细分同行取申万三级行业（样本内同行不足 5 只时退到二级行业）剔除本股的中位数，只计市场与行业份额尚未覆盖的同向部分。其余为个股特有部分。</p></article>
+        <article><h3>证据窗口与概率</h3><p>公告按发布时间落入四个窗口：前一交易日收盘后至当日开盘前、当日交易时段、当日收盘后（只作事后解释）、此前 2 至 5 个交易日。财经文章按本股标签、行业关键词与监管关键词归类。</p><p>对每种证据，在全部筛查后股票日中统计异动日与非异动日的出现频率之比 LR，取 1 − 1/LR 作为该证据可归因的份额，按比例分配个股特有部分。成交盘口类证据始终保留一个最低权重，因此没有公开信息的事件仍会给出成交与盘口原因。</p><p>同一天被多只股票共享的证据从严校准：行业报道、行业监管报道、同行业集中公告与同行集中异动（至少两成细分同行同向超过 5%）取同一交易日内比较的 LR，避免把全市场普跌或普涨的日子记到当日的行业消息头上；指向具体公司的证据（某只同行或关联公司有消息并大幅波动）还须在同一交易日、同一一级行业内成立，否则只列为弱证据，不计入原因。</p><p id="attr-calibration-note">载入后显示校准样本规模。</p><a href="docs/ATTRIBUTION_METHOD.md" class="text-link">完整方法说明</a></article>
         <article><h3>边界与限制</h3><ul id="attr-limitations" class="limitation-list"></ul></article>
       </div>
     </section>

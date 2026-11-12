@@ -1,4 +1,4 @@
-import {AttributionReplay} from './engine.js?v=20261028-2';
+import {AttributionReplay} from './engine.js?v=20261112-1';
 
 const $=id=>document.getElementById(id);
 const escapeText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -28,14 +28,15 @@ function reasonNote(reason,event){
   if(reason.flow){const signals=reason.signals||[];return signals.length?`当日成交与盘口的异常信号：${signals.map(s=>escapeText(s.label)).join('；')}。`:'未发现可信的公开信息，也没有明显的成交盘口异常；按方法剩余部分归于交易本身。';}
   const level=attribution?`${Math.round(attribution.t*100)}%`:'阈值';const direction=attribution&&attribution.r<0?'下跌':'上涨';
   if(!Number.isFinite(reason.likelihood_ratio))return '样本中没有足够观察用于校准。';
-  return `样本中出现该证据的股票日，${(reason.event_rate*100).toFixed(1)}% 当日${direction}超过 ${level}；似然比 ${reason.likelihood_ratio.toFixed(2)}，${whole(reason.support)} 个异动日出现过该证据。`;
+  const basis=reason.stratified===2?'该似然比取自同一交易日、同一一级行业内的比较，已扣除行业当日整体表现。':reason.stratified===1?'该似然比取自同一交易日内的比较，已扣除当日全市场的整体表现。':'';
+  return `样本中出现该证据的股票日，${(reason.event_rate*100).toFixed(1)}% 当日${direction}超过 ${level}；似然比 ${reason.likelihood_ratio.toFixed(2)}，${whole(reason.support)} 个异动日出现过该证据。${basis}`;
 }
 function reasonsHTML(event){
   const ev=event.evidence||{};
   if(!ev.available)return '<div class="reason-empty"><strong>证据包未载入</strong>该股票日没有可用的归因与证据记录。</div>';
   if(!event.reasons?.length)return `<div class="reason-empty"><strong>日终未构成归因事件</strong>当日收盘涨跌幅 ${pct(ev.daily_return)}（样本中位数 ${pct(ev.market_return)}），未超过 2% 的日度阈值，因此没有原因概率；下方证据仍按发布时间列出。</div>`;
-  const shares=ev.attribution?.shares||[0,0,1];
-  const head=`<div class="share-line"><span>日终收益 ${pct(ev.attribution.r)}</span><span>市场 ${Math.round(shares[0]*100)}%</span><span>行业 ${Math.round(shares[1]*100)}%</span><span>个股特有 ${Math.round(shares[2]*100)}%</span></div>`;
+  const shares=ev.attribution?.shares?.length===4?ev.attribution.shares:[0,0,0,1];
+  const head=`<div class="share-line"><span>日终收益 ${pct(ev.attribution.r)}</span><span>市场 ${Math.round(shares[0]*100)}%</span><span>行业 ${Math.round(shares[1]*100)}%</span><span>细分同行 ${Math.round(shares[2]*100)}%</span><span>个股特有 ${Math.round(shares[3]*100)}%</span></div>`;
   return head+event.reasons.map((reason,index)=>`<article class="reason-item ${reason.flow?'flow':''}"><div class="reason-title-line"><h3><span class="reason-rank">${String(index+1).padStart(2,'0')}</span>${escapeText(reason.title)}</h3><div class="reason-probability"><strong>${reason.probability.toFixed(1)}<small>%</small></strong><small>概率</small></div></div><div class="probability-track" aria-hidden="true"><span style="width:${Math.max(0,Math.min(100,reason.probability))}%"></span></div><p class="reason-description">${reasonNote(reason,event)}</p><span class="reason-category">日终归因 · 样本内经验关联</span></article>`).join('');
 }
 const COLLAPSED=3;
@@ -60,6 +61,31 @@ function flowHTML(event){
   if(mf){const money=v=>Number.isFinite(v)?`${Math.abs(v)>=1e8?(v/1e8).toFixed(2)+' 亿':(v/1e4).toFixed(0)+' 万'} 元${Number.isFinite(mf.turnoverValue)&&mf.turnoverValue>0?`（占成交额 ${(v/mf.turnoverValue*100).toFixed(1)}%）`:''}`:'—';rows.push(['主力（大单+超大单）净流入（日终）',money(mf.mainFlow)],['超大单净流入（日终）',money(mf.netFlowXL)],['大单净流入（日终）',money(mf.netFlowL)],['中小单净流入（日终）',money(mf.smainFlow)],['当日成交额',Number.isFinite(mf.turnoverValue)?`${(mf.turnoverValue/1e8).toFixed(2)} 亿元`:'—']);}
   return rows.length?`<dl class="flow-facts">${rows.map(([k,v])=>`<dt>${escapeText(k)}</dt><dd>${v}</dd>`).join('')}</dl>${mf?'<p class="evidence-none">资金流向按单笔成交金额分为小、中、大、超大单，主力 = 大单 + 超大单；描述成交单大小，不识别交易者身份。</p>':''}`:'<p class="evidence-none">无</p>';
 }
+// Peers and linked companies that moved beyond 5% on the day: return first, then what each of them published.
+function moverList(movers){
+  if(!movers?.length)return '<p class="evidence-none">无</p>';
+  const anchor=item=>item.url?` <a href="${escapeText(item.url)}" target="_blank" rel="noopener noreferrer">原文 ↗</a>`:'';
+  const rows=movers.map((m,index)=>{
+    const link=m.link?`<span class="mover-fact"><time>${stamp(m.link.time)}</time><span><em>关联依据</em>${escapeText(m.link.title)}${anchor(m.link)}</span></span>`:'';
+    const annos=(m.announcements||[]).map(a=>`<span class="mover-fact"><time>${stamp(a.time)}</time><span>${escapeText(a.title)}<em>${escapeText(a.label)}</em></span></span>`).join('');
+    const news=(m.articles||[]).map(a=>`<span class="mover-fact"><time>${stamp(a.time)}</time><span>${escapeText(a.title)}${anchor(a)}${a.source?`<em>${escapeText(a.source)}</em>`:''}</span></span>`).join('');
+    const none=annos||news?'':'<span class="mover-fact muted">该公司自身没有同向公告或报道记录。</span>';
+    return `<li${index>=COLLAPSED?' data-extra hidden':''} class="mover-item"><strong class="${movement(m.r)}">${pct(m.r)}</strong><span>${escapeText(m.symbol)} ${escapeText(m.name||'')}${m.fine_industry?`<small> · ${escapeText(m.fine_industry)}</small>`:''}</span><span class="mover-facts">${link}${annos}${news}${none}</span></li>`;
+  }).join('');
+  const toggle=movers.length>COLLAPSED?`<button type="button" class="evidence-toggle" data-total="${movers.length}" aria-expanded="false">展开全部 ${movers.length} 条</button>`:'';
+  return `<ul class="evidence-items mover-items">${rows}</ul>${toggle}`;
+}
+function relationsHTML(event){
+  const rel=event.evidence?.relations;
+  if(!rel)return `<section class="evidence-group relations"><h4>同行与关联公司<small>日终口径</small></h4><p class="evidence-none">该股票日没有细分同行组或关联公司记录。</p></section>`;
+  const level=rel.level==='L2'?'申万二级行业':'申万三级行业';
+  const head=rel.group?`${escapeText(rel.group)}（${level}）${whole(rel.peers_total)} 只同行：当日 ${whole(rel.down)} 只跌超 5%，其中 ${whole(rel.down_with_evidence)} 只有自身消息；${whole(rel.up)} 只涨超 5%`:'样本内细分同行不足 5 只';
+  return `<section class="evidence-group relations"><h4>同行与关联公司<small>日终口径 · ${head}</small></h4>
+    <h5>当日跌超 5% 的同行 <b>${rel.peers.length}</b></h5>${moverList(rel.peers)}
+    <h5>当日跌超 5% 的关联公司 <b>${rel.related.length}</b></h5>${moverList(rel.related)}
+    <h5>当日涨超 5% 且有自身消息的同行 <b>${rel.peers_opposite.length}</b></h5>${moverList(rel.peers_opposite)}
+    <p class="evidence-none">涨跌幅为当日收盘数据，事件发生时尚不完整；公告与文章按各自发布时间标注。同行联动只说明同步波动，不指明由谁带动；关联公司来自财经文章的共同提及，不是经核实的供应链关系。</p></section>`;
+}
 function evidenceHTML(event,compact=false){
   const ev=event.evidence||{};
   if(!ev.available)return '<p class="evidence-none">证据包未载入。</p>';
@@ -72,6 +98,7 @@ function evidenceHTML(event,compact=false){
   <section class="evidence-group later"><h4>事后披露与后续报道<small>事件时点之后发布，不计入原因</small></h4>
     <h5>本公司公告 <b>${later.announcements.length}</b></h5>${itemList(later.announcements,'anno')}
     <h5>本股与行业报道 <b>${later.news_company.length+later.news_industry.length}</b></h5>${itemList([...later.news_company,...later.news_industry].sort((a,b)=>String(a.time).localeCompare(String(b.time))),'news')}</section>
+  ${relationsHTML(event)}
   <section class="evidence-group flow"><h4>盘口与成交变化<small>五分钟 K 线与日终汇总的实际数值</small></h4>${flowHTML(event)}</section>`;
 }
 function summaryHTML(event){const ev=event.evidence||{};return `<div class="event-meta-line"><strong>${escapeText(event.symbol)}</strong><span>${pct(event.change)}</span></div><span class="event-timing">${escapeText(ev.name||'')}${ev.industry?` · ${escapeText(ev.industry)}`:''} · ${dateText(event.date)} ${escapeText(event.time??timeText(event.seconds))} · ${basisText(event.basis)}</span><p>触发价 ${price(event.price)}，参考价 ${price(event.reference)}。原因按日终归因概率排序，证据按发布时间标注。</p>`;}

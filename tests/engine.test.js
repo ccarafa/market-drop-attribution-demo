@@ -5,10 +5,11 @@ import {createHash} from 'node:crypto';
 import {AttributionReplay,observe,eventEvidence,barFlow,isoAt} from '../assets/engine.js';
 const bars=prices=>prices.map((close,bar)=>({date:20260727,session:0,bar,open:close,close,high:close,low:close,volume:100}));
 const fixture=prices=>({symbols:['000001'],dates:[20260727],bars:{'000001':{'20260727':bars(prices)}},daily:{'000001':{'20260727':{prev_close:100}}}});
-const pack=()=>({schema_version:1,metadata:{windows:{pre_open:'前',intraday:'中',post_close:'后',prior:'此前'}},symbols:{'000001':{name:'样本',industry:'银行'}},
+const pack=()=>({schema_version:2,metadata:{windows:{pre_open:'前',intraday:'中',post_close:'后',prior:'此前'}},symbols:{'000001':{name:'样本',industry:'银行',fine_industry:'股份制银行Ⅲ'}},
   macro_by_date:{'20260727':[{id:'m1',title:'宏观',time:'2026-07-27T09:00+08:00'},{id:'m2',title:'午后',time:'2026-07-27T14:00+08:00'}]},
   days:{'000001':{'20260727':{daily_return:-.08,market_return:-.01,flow:{volume_ratio:2.5},
-    attribution:{r:-.08,t:.05,shares:[.1,.2,.7],causes:[{f:'anno:share_reduction:neg:pre_open',label:'减持',p:.5,lr:3,er:.3,n:40},{f:'flow',label:'盘口',p:.2,signals:[{f:'volume_ratio_ge2',label:'放量'}]}]},
+    attribution:{r:-.08,t:.05,shares:[.1,.2,.1,.6],causes:[{f:'anno:share_reduction:neg:pre_open',label:'减持',p:.3,lr:3,er:.3,n:40},{f:'peer_cluster:down',label:'同行集中大跌',p:.2,lr:2.1,er:.4,n:800,wd:1},{f:'flow',label:'盘口',p:.1,signals:[{f:'volume_ratio_ge2',label:'放量'}]}]},
+    relations:{group:'股份制银行Ⅲ',level:'L3',peers_total:8,down:2,down_with_evidence:1,up:0,peers:[{symbol:'000002',name:'同行甲',fine_industry:'股份制银行Ⅲ',r:-.07,announcements:[{title:'减持计划',time:'2026-07-24T18:00+08:00',label:'股东减持',window:'pre_open'}],articles:[]}],peers_opposite:[],related:[{symbol:'600009',name:'关联乙',fine_industry:'机场',r:-.09,announcements:[],articles:[],link:{title:'共同提及',url:'https://example.test/l1',time:'2026-07-20T08:00+08:00',source:'来源'}}]},
     announcements:[{id:1,title:'减持公告',label:'股东减持',direction:-1,time:'2026-07-24T18:00+08:00',window:'prior'},{id:2,title:'异动公告',label:'交易异常波动公告',direction:0,time:'2026-07-27T17:30+08:00',window:'post_close'}],
     news_company:[{id:'n1',title:'盘中报道',url:'https://example.test/n1',time:'2026-07-27T09:40+08:00',window:'intraday'}],news_industry:[]}}}});
 test('strict 5% boundary, deduplication, recovery and a second drop',()=>{
@@ -39,9 +40,16 @@ test('evidence is split by the crossing time and reasons come from the end-of-da
   assert.equal(ev.available,true);assert.equal(ev.name,'样本');
   assert.deepEqual(ev.known.announcements.map(a=>a.id),[1]);assert.deepEqual(ev.later.announcements.map(a=>a.id),[2]);
   assert.deepEqual(ev.known.news_company.map(a=>a.id),['n1']);assert.deepEqual(ev.known.macro.map(a=>a.id),['m1']);assert.deepEqual(ev.later.macro.map(a=>a.id),['m2']);
-  assert.deepEqual(ev.reasons.map(r=>[r.title,r.probability,r.flow]),[['减持',50,false],['盘口',20,true]]);
+  assert.deepEqual(ev.reasons.map(r=>[r.title,r.probability,r.flow,r.stratified]),[['减持',30,false,0],['同行集中大跌',20,false,1],['盘口',10,true,0]]);
   assert.equal(eventEvidence(pack(),'000001',20260727,34500).known.news_company.length,0);
-  const none=eventEvidence(null,'000001',20260727,35100);assert.equal(none.available,false);assert.deepEqual(none.reasons,[]);
+  const none=eventEvidence(null,'000001',20260727,35100);assert.equal(none.available,false);assert.deepEqual(none.reasons,[]);assert.equal(none.relations,null);
+});
+test('peers and linked companies travel with the event as end-of-day facts, not split by the crossing time',()=>{
+  const early=eventEvidence(pack(),'000001',20260727,34500),late=eventEvidence(pack(),'000001',20260727,53700);
+  assert.deepEqual(early.relations,late.relations);assert.equal(early.fine_industry,'股份制银行Ⅲ');
+  assert.deepEqual(early.relations.peers.map(m=>[m.symbol,m.r]),[['000002',-.07]]);
+  assert.equal(early.relations.related[0].link.url,'https://example.test/l1');
+  assert.ok(early.relations.related[0].link.time<early.cutoff);  // the link predates the day it is used on
 });
 test('bar flow facts come only from completed bars up to the crossing bar',()=>{
   const b=bars([100,100,100,100,94]);b[4].volume=500;b[4].open=100;
@@ -73,7 +81,7 @@ test('real evidence pack covers every replay event with time-consistent items an
         assert.ok(ev.known[group].every(item=>String(item.time)<=ev.cutoff));assert.ok(ev.later[group].every(item=>String(item.time)>ev.cutoff));
       }
       assert.ok(event.intraday&&event.intraday.bars_completed>0);
-      if(ev.attribution){withAttribution++;const sum=event.reasons.reduce((s,r)=>s+r.probability,0);assert.ok(Math.abs(sum-(1-ev.attribution.shares[0]-ev.attribution.shares[1])*100)<.3,sum);assert.ok(event.reasons.some(r=>r.flow));}
+      if(ev.attribution){withAttribution++;const sum=event.reasons.reduce((s,r)=>s+r.probability,0);assert.equal(ev.attribution.shares.length,4);assert.ok(Math.abs(ev.attribution.shares.reduce((s,x)=>s+x,0)-1)<1e-3);assert.ok(Math.abs(sum-ev.attribution.shares[3]*100)<.3,sum);assert.ok(event.reasons.some(r=>r.flow));}
       else assert.deepEqual(event.reasons,[]);
     }
   }

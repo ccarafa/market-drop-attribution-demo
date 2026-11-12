@@ -75,7 +75,7 @@ def exercise():
     assert js("document.querySelectorAll('#popup-reasons .reason-item, #popup-reasons .reason-empty').length")>=1
     probs=js("[...document.querySelectorAll('#popup-reasons .reason-probability strong')].map(x=>parseFloat(x.textContent))")
     assert probs==sorted(probs,reverse=True) and sum(probs)<=100.05
-    assert js("document.querySelectorAll('#popup-evidence .evidence-group').length")==3
+    assert js("document.querySelectorAll('#popup-evidence .evidence-group').length")==4
     assert js("document.querySelectorAll('#popup-evidence .evidence-items li').length")>=1
     assert '事件前已知' in js("document.getElementById('popup-evidence').textContent") and '事后披露' in js("document.getElementById('popup-evidence').textContent")
     # Long evidence lists collapse to three items with an expand/collapse control.
@@ -118,7 +118,7 @@ def exercise():
     assert len(state()['currentEvents'])==len(simultaneous['symbols'])
     shown=[]
     for _ in simultaneous['symbols']:
-        assert js("document.querySelectorAll('#popup-evidence .evidence-group').length")==3
+        assert js("document.querySelectorAll('#popup-evidence .evidence-group').length")==4
         shown.append(js("document.getElementById('popup-title').textContent.split(' ')[0]"));click('#review-event')
     assert sorted(shown)==sorted(simultaneous['symbols'])
     assert not js("document.getElementById('event-dialog').open")
@@ -136,6 +136,18 @@ def exercise():
     assert payload['events'] and all(not e['simulated'] and e['evidence']['available'] and e['intraday']['bars_completed']>0 for e in payload['events'])
     assert any(item.get('url') for e in payload['events'] for group in ('news_company','news_industry','macro') for item in e['evidence']['known'][group]+e['evidence']['later'][group])
     assert all(all(str(i['time'])<=e['evidence']['cutoff'] for g in e['evidence']['known'].values() for i in g) for e in payload['events'])
+    # Peers and linked companies: end-of-day movers beyond 5%, falls listed first, rises only with their own evidence, links older than the day.
+    assert '同行与关联公司' in js("document.getElementById('popup-evidence').textContent") and '日终口径' in js("document.querySelector('#popup-evidence .evidence-group.relations').textContent")
+    relation_sets=[e['evidence']['relations'] for e in payload['events'] if e['evidence'].get('relations')]
+    assert relation_sets and any(r['peers'] for r in relation_sets)
+    for e in payload['events']:
+        r=e['evidence'].get('relations')
+        if not r:continue
+        assert all(m['r']< -0.05 and m['symbol']!=e['symbol'] for m in r['peers']+r['related'])
+        assert all(m['r']>0.05 and (m['announcements'] or m['articles']) for m in r['peers_opposite'])
+        assert all(m['link']['time'][:10]<=e['evidence']['cutoff'][:10] and m['link']['url'] for m in r['related'])
+        assert r['down']>=len(r['peers']) and r['down_with_evidence']<=r['down']<=r['peers_total']
+        if e['evidence'].get('attribution'):assert len(e['evidence']['attribution']['shares'])==4
     screenshot('history')
     # Opening an older event and returning to its workspace must show that event's date and basis.
     js("document.querySelector('#history-list [data-event-id=\"1\"]').click()")
@@ -153,9 +165,9 @@ def exercise():
     click('.nav-button[data-page=monitor]');screenshot('mobile')
     click('#next-event');wait("document.getElementById('event-dialog').open")
     assert js("document.getElementById('event-dialog').getBoundingClientRect().width<=window.innerWidth")
-    assert js("document.querySelectorAll('#popup-evidence .evidence-group').length")==3
+    assert js("document.querySelectorAll('#popup-evidence .evidence-group').length")==4
     screenshot('mobile-popup')
-    return {'pages':3,'stocks':8,'dates':23,'real_historical_threshold_trigger':'passed','real_evidence_with_timestamps_and_links':'passed','evidence_expand_collapse':'passed','all_stock_monitoring':'passed','simultaneous_event_queue':'passed','silent_seek':'passed','historical_event_chart_alignment':'passed','no_future_candles':'passed','network_blocked_replay':'passed','export_markers':'passed','mobile_width':390}
+    return {'pages':3,'stocks':8,'dates':23,'real_historical_threshold_trigger':'passed','real_evidence_with_timestamps_and_links':'passed','evidence_expand_collapse':'passed','peer_and_linked_company_block':'passed','all_stock_monitoring':'passed','simultaneous_event_queue':'passed','silent_seek':'passed','historical_event_chart_alignment':'passed','no_future_candles':'passed','network_blocked_replay':'passed','export_markers':'passed','mobile_width':390}
 
 try:
     end=time.time()+20

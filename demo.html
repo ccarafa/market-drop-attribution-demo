@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#4354b9">
   <meta name="description" content="历史行情回放、下跌事件识别，以及附发布时间与来源链接的真实证据归因。">
   <title>市场事件归因系统</title>
-  <link rel="stylesheet" href="assets/style.css">
-  <script type="module" src="assets/app.js?v=20261028-2"></script>
+  <link rel="stylesheet" href="assets/style.css?v=20261112-1">
+  <script type="module" src="assets/app.js?v=20261112-1"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">跳到归因工作台</a>
@@ -68,10 +68,10 @@
     <section id="page-method" class="page" aria-labelledby="method-title" hidden>
       <button class="back-button" data-page="monitor">← 返回归因工作台</button><div class="page-title"><div><h1 id="method-title">系统说明</h1><p>事件识别口径、数据来源与归因输出状态。</p></div><span class="demo-label">历史回放</span></div>
       <div class="method-grid">
-        <article class="method-main"><h2>数据来源与归因输出</h2><div class="layer-row"><span class="layer-symbol real">价</span><div><h3>行情数据</h3><p>八只股票、2026 年 7 月的 23 个交易日，共 8,832 根五分钟 K 线。回放只逐步显示已完成的 K 线；这些是聚合行情，不是逐秒行情。</p></div></div><div class="layer-row"><span class="layer-symbol real">因</span><div><h3>原因与概率</h3><p>来自首页同一套日终归因：个股收益分解为市场、行业与个股特有部分，证据特征按 2026 年 7 月样本校准（似然比与可归因份额）。日终涨跌幅未超过 2% 的交易日不给出概率。</p></div></div><div class="layer-row"><span class="layer-symbol real">证</span><div><h3>证据与时间标注</h3><p>公告与财经文章只取标题、发布时间与来源链接，按事件时点划分为“事件前已知”和“事后披露”；盘口变化取自五分钟 K 线与日终汇总的实际数值。</p></div></div>
+        <article class="method-main"><h2>数据来源与归因输出</h2><div class="layer-row"><span class="layer-symbol real">价</span><div><h3>行情数据</h3><p>八只股票、2026 年 7 月的 23 个交易日，共 8,832 根五分钟 K 线。回放只逐步显示已完成的 K 线；这些是聚合行情，不是逐秒行情。</p></div></div><div class="layer-row"><span class="layer-symbol real">因</span><div><h3>原因与概率</h3><p>来自首页同一套日终归因：个股收益分解为市场、行业、细分同行与个股特有部分，证据特征按 2026 年 7 月样本校准（似然比与可归因份额）。日终涨跌幅未超过 2% 的交易日不给出概率。</p></div></div><div class="layer-row"><span class="layer-symbol real">证</span><div><h3>证据与时间标注</h3><p>公告与财经文章只取标题、发布时间与来源链接，按事件时点划分为“事件前已知”和“事后披露”；盘口变化取自五分钟 K 线与日终汇总的实际数值。</p></div></div>
         <h2>事件识别规则</h2><div class="formula-block"><span>日内回撤口径</span><code>当前收盘价 ÷ 日内此前已完成五分钟 K 线收盘价的最大值 − 1 &lt; −5%</code><span>参考前收口径</span><code>当前收盘价 ÷ 当日记录的参考前收盘价 − 1 &lt; −5%</code></div><p>以完成的五分钟 K 线为检查点，首次从阈值上方穿越到严格低于 −5% 时弹窗。一直低于阈值不会每五分钟重复弹窗；回升到阈值上方后，再次穿越可形成新事件。回撤口径使用此前 K 线的收盘峰值，不使用 K 线内最高价。图中虚线是当前参考价格对应的 −5% 水平。</p><p>移动时间轴或切换日期只重新定位，不补发之前的事件。“定位下一事件”会跨日期定位下一次穿越；到达样本末尾后，循环回到首次事件。参考前收盘价沿用样本记录，尚未加入复权与公司行动校正。</p>
         </article>
-        <aside class="method-aside"><h2>已接入与边界</h2><ul><li>公告元数据与财经文章元数据覆盖 2026-06-22 至 2026-08-03，含发布时间。</li><li>行业归属来自公告元数据的申万一级标签；市场基准为同日样本中位数。</li><li>概率是样本内经验关联，不是因果识别；事后披露只列出不计入。</li><li>盘中“过去几分钟”的信息只有文章与盘口能覆盖，公告 99% 以上在收盘后发布。</li></ul><div class="method-divider"></div><h3>访问与数据</h3><p>页面和八只股票数据均为公开静态文件，在浏览器内运行；AWS 关闭后仍可访问。无需登录，记录不会上传服务器。</p><a class="data-link" href="data/replay.json" download="attribution-replay-data.json">下载历史行情数据 ↗</a><p class="small-text">数据文件不含公告或文章正文。</p></aside>
+        <aside class="method-aside"><h2>已接入与边界</h2><ul><li>公告元数据与财经文章元数据覆盖 2026-06-22 至 2026-08-03，含发布时间。</li><li>行业归属采用申万行业分类标准 2021 版公开文件；细分同行取三级行业，市场基准为同日样本中位数。</li><li>同行与关联公司的涨跌幅是日终数据，只说明当日联动；关联公司来自财经文章的共同提及，没有经核实的供应链与客户供应商数据。</li><li>概率是样本内经验关联，不是因果识别；事后披露只列出不计入。</li><li>盘中“过去几分钟”的信息只有文章与盘口能覆盖，公告 99% 以上在收盘后发布。</li></ul><div class="method-divider"></div><h3>访问与数据</h3><p>页面和八只股票数据均为公开静态文件，在浏览器内运行；AWS 关闭后仍可访问。无需登录，记录不会上传服务器。</p><a class="data-link" href="data/replay.json" download="attribution-replay-data.json">下载历史行情数据 ↗</a><p class="small-text">数据文件不含公告或文章正文。</p></aside>
       </div>
     </section>
     <footer class="page-footer"><span>市场事件归因系统</span><span>真实证据回放</span></footer>

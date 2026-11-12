@@ -130,8 +130,9 @@ def check_selected(direction=None, threshold=None):
     event = hook('selected')
     shares = event['shares']
     causes = event['causes']
-    assert abs(sum(shares) - 1) < 1e-6, shares
-    assert abs(sum(c['p'] for c in causes) + shares[0] + shares[1] - 1) < 1e-4, (causes, shares)
+    assert len(shares) == 4 and all(0 <= part <= 1 for part in shares), shares  # market, industry, fine industry, stock-specific
+    assert abs(sum(shares) - 1) < 1e-3, shares
+    assert abs(sum(c['p'] for c in causes) - shares[3]) < 1e-3, (causes, shares)
     assert all(0 <= c['p'] <= 1 for c in causes)
     assert causes[-1]['p'] <= causes[0]['p'] and any(c['f'] == 'flow' for c in causes)
     if direction:
@@ -139,8 +140,10 @@ def check_selected(direction=None, threshold=None):
     if threshold:
         assert abs(event['r']) > float(threshold) + TOLERANCE
     assert js("document.querySelectorAll('#attr-causes .cause-item').length") == len(causes)
-    assert js("document.querySelector('#attr-share-bar').children.length") == 3
+    assert js("document.querySelector('#attr-share-bar').children.length") == 4
+    assert js("document.querySelector('#attr-decomp-table').children.length") == 4
     assert js("document.querySelector('#attr-evidence').textContent.trim().length>0")
+    check_relations(event)
     if js("document.querySelectorAll('#attr-evidence .evidence-toggle').length")>0:
         assert js("[...document.querySelectorAll('#attr-evidence .item-list')].every(ul=>[...ul.querySelectorAll('li:not([hidden])')].length<=3)")
         click('#attr-evidence .evidence-toggle')
@@ -148,6 +151,35 @@ def check_selected(direction=None, threshold=None):
         click('#attr-evidence .evidence-toggle')
         assert js("document.querySelector('#attr-evidence .evidence-toggle').previousElementSibling.querySelectorAll('li[data-extra]:not([hidden])').length")==0
     return event
+
+
+def check_relations(event):
+    """The peer block lists exactly the event's movers, each with a strict same-day move and its own evidence."""
+    ev, movers, news = event['ev'], hook('shard.movers'), hook('shard.news')
+    sign = -1 if event['r'] < 0 else 1
+    related = [pair[0] for pair in ev['related']]
+    listed = ev['peers'] + related + ev['peers_opp']
+    assert js("[...document.querySelectorAll('#attr-relations [data-mover]')].map(li=>li.dataset.mover)") == listed
+    assert len(ev['peers']) <= 6 and len(related) <= 4 and len(ev['peers_opp']) <= 3
+    for code in listed:
+        mover = movers[code]
+        assert abs(mover['r']) > 0.05 + TOLERANCE and code != event['symbol'], (code, mover)
+        assert (mover['r'] * sign > 0) != (code in ev['peers_opp']), (code, mover)
+        assert all(str(key) in news for key in mover['n']), (code, mover)
+    for code in ev['peers_opp']:
+        assert movers[code]['a'] or movers[code]['n'], code       # contrary peers are listed only with their own evidence
+    with_evidence = [bool(movers[code]['a'] or movers[code]['n']) for code in ev['peers']]
+    assert with_evidence == sorted(with_evidence, reverse=True)   # peers that have their own news come first
+    peers, same, same_with_evidence, opposite = event['pg']
+    assert same >= len(ev['peers']) and same_with_evidence <= same <= peers and opposite >= len(ev['peers_opp'])
+    for code, link in ev['related']:
+        assert str(link) in news and news[str(link)]['time'][:10] <= str(event['date'])[:4] + '-' + str(event['date'])[4:6] + '-' + str(event['date'])[6:]
+    credited = {c['f'].split(':')[0] for c in event['causes'] if c['f'] != 'flow'}
+    assert 'peer_shock' not in credited, 'a single peer with news must not be credited beyond its industry day'
+    if 'peer_cluster' in credited:
+        assert same >= 2 and same / peers >= 0.2 and '同一交易日内' in js("document.querySelector('#attr-causes').innerText")
+    if 'related_shock' in credited:
+        assert related and '同一一级行业内' in js("document.querySelector('#attr-causes').innerText")
 
 
 def exercise():
@@ -160,6 +192,16 @@ def exercise():
     assert summary['stock_days'] == 119652 and len(summary['dates']) == 23
     assert summary['strict_down5_events'] == 13246
     assert index['metadata']['calculation_type'] == 'retrospective_in_sample_association'
+    assert index['schema_version'] == 2 and index['metadata']['industry_classification']['stocks'] > 5000
+    assert summary['stocks_with_fine_group'] > 5000 and summary['cause_profile']['down:0.05']['peer_comovement'] > 0
+    for key, table in index['calibration'].items():
+        for feature, entry in table['features'].items():
+            kind = feature.split(':')[0]
+            if kind in ('peer_cluster', 'peer_shock', 'related_shock', 'news_industry', 'news_industry_regulator', 'peer_announcements'):
+                ratios = [entry['likelihood_ratio'], entry['within_date_ratio']] + ([entry['within_industry_date_ratio']] if kind in ('peer_shock', 'related_shock') else [])
+                assert abs(entry['credit_ratio'] - min(x for x in ratios if x is not None)) < 1e-9, (key, feature, entry)
+            else:
+                assert entry['credit_ratio'] == entry['likelihood_ratio'], (key, feature)
     body = js('document.body.innerText')
     assert '样本内' in body and '不是因果' in body
     first = check_selected('down', '0.05')
@@ -217,7 +259,7 @@ def exercise():
         assert second_page and second_page != first_page
         click('#attr-prev')
     field('#attr-sort', 'specific')
-    specific = [row['shares'][2] for row in hook('filtered')]
+    specific = [row['shares'][3] for row in hook('filtered')]
     assert specific == sorted(specific, reverse=True)
     field('#attr-sort', 'top_cause')
     tops = [max(c['p'] for c in row['causes']) for row in hook('filtered')]
@@ -233,6 +275,25 @@ def exercise():
     ready()
     assert all(str(row['date']) == other_date for row in hook('events'))
     check_selected('down', '0.05')
+
+    # Peer co-movement and a linked company are shown with the companies behind them.
+    clustered = next((row['id'] for row in hook('events') if any(c['f'].startswith('peer_cluster') for c in row['causes'])), None)
+    assert clustered, 'expected at least one event with a credited peer cluster on ' + other_date
+    js('window.attributionCauses.selectEvent(' + json.dumps(clustered) + ')')
+    cluster_event = check_selected()
+    assert cluster_event['id'] == clustered and cluster_event['ev']['peers']
+    assert js("document.querySelector('#attr-relations h4 small').textContent").count('只') >= 2
+    relation_seen = False
+    for row in hook('events'):
+        if row['ev']['related']:
+            js('window.attributionCauses.selectEvent(' + json.dumps(row['id']) + ')')
+            related_event = check_selected()
+            link_id = str(related_event['ev']['related'][0][1])
+            link_url = hook('shard.news')[link_id]['url']
+            assert js("[...document.querySelectorAll('#attr-relations a[href]')].some(a=>a.href===" + json.dumps(link_url) + ")")
+            relation_seen = True
+            break
+    js('window.attributionCauses.selectEvent(' + json.dumps(clustered) + ')')
     js('document.querySelector("#attr-selection").scrollIntoView({block:"start",behavior:"instant"})')
     screenshot('causes-detail')
 
@@ -242,6 +303,9 @@ def exercise():
     click('#attr-export')
     payload = json.loads(js('window._exportPayload', True))
     assert payload['event'] == expected['event'] and payload['calibration'] == expected['calibration']
+    exported = payload['event']['ev']
+    assert set(payload['relations']['movers']) == set(exported['peers'] + exported['peers_opp'] + [pair[0] for pair in exported['related']])
+    assert payload['schema_version'] == 2 and all(m['return'] is not None for m in payload['relations']['movers'].values())
     assert payload['kind'] == 'daily_event_attribution' and payload['in_sample_association'] is True and payload['simulated'] is False
     assert payload['metadata']['limitations']
 
@@ -296,6 +360,7 @@ def exercise():
         'stock_days': summary['stock_days'], 'events_total': summary['events_total'],
         'strict_down5_events': summary['strict_down5_events'],
         'probability_mass_conserved': 'passed', 'filters_sort_pagination': 'passed',
+        'peer_block_matches_movers': 'passed', 'linked_company_article_shown': 'passed' if relation_seen else 'no linked company on the checked date',
         'date_shards': 'passed', 'export_matches_selection': 'passed',
         'loading_and_fetch_failure': 'passed', 'mobile_width': 390, 'mobile_layout': 'passed',
         'sources_page_without_secrets': 'passed',

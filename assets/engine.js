@@ -16,12 +16,14 @@ export function eventEvidence(pack,symbol,date,seconds){
   const day=pack?.days?.[String(symbol)]?.[String(date)];
   const cutoff=isoAt(date,seconds);
   const empty={announcements:[],news_company:[],news_industry:[],macro:[]};
-  if(!day)return {available:false,cutoff,reasons:[],attribution:null,known:empty,later:{...empty},flow:null,daily_return:null,market_return:null,name:pack?.symbols?.[symbol]?.name??null,industry:pack?.symbols?.[symbol]?.industry??null};
+  if(!day)return {available:false,cutoff,reasons:[],attribution:null,known:empty,later:{...empty},relations:null,flow:null,daily_return:null,market_return:null,name:pack?.symbols?.[symbol]?.name??null,industry:pack?.symbols?.[symbol]?.industry??null};
   const split=items=>{const known=[],later=[];for(const item of items||[])(String(item.time)<=cutoff?known:later).push(item);return [known,later];};
   const [annoKnown,annoLater]=split(day.announcements),[companyKnown,companyLater]=split(day.news_company),[industryKnown,industryLater]=split(day.news_industry),[macroKnown,macroLater]=split(pack.macro_by_date?.[String(date)]);
   const attribution=day.attribution||null;
-  const reasons=attribution?attribution.causes.map(c=>({id:c.f,title:c.label,probability:Math.round(c.p*1000)/10,likelihood_ratio:c.lr??null,event_rate:c.er??null,support:c.n??null,signals:c.signals||[],flow:c.f==='flow'})):[];
-  return {available:true,cutoff,reasons,attribution,known:{announcements:annoKnown,news_company:companyKnown,news_industry:industryKnown,macro:macroKnown},later:{announcements:annoLater,news_company:companyLater,news_industry:industryLater,macro:macroLater},flow:day.flow||null,moneyflow:day.moneyflow||null,daily_return:day.daily_return??null,market_return:day.market_return??null,down5_breadth:day.down5_breadth??null,screened:day.screened??null,name:pack.symbols?.[symbol]?.name??null,industry:pack.symbols?.[symbol]?.industry??null};
+  // stratified: 1 = ratio compared within the trading day, 2 = within the day and first-level industry (peer and linked-company causes).
+  const reasons=attribution?attribution.causes.map(c=>({id:c.f,title:c.label,probability:Math.round(c.p*1000)/10,likelihood_ratio:c.lr??null,event_rate:c.er??null,support:c.n??null,stratified:c.wd??0,signals:c.signals||[],flow:c.f==='flow'})):[];
+  // Peers and linked companies carry end-of-day returns, so they are not split by the crossing time; each item keeps its own timestamp.
+  return {available:true,cutoff,reasons,attribution,known:{announcements:annoKnown,news_company:companyKnown,news_industry:industryKnown,macro:macroKnown},later:{announcements:annoLater,news_company:companyLater,news_industry:industryLater,macro:macroLater},relations:day.relations||null,fine_industry:pack.symbols?.[symbol]?.fine_industry??null,flow:day.flow||null,moneyflow:day.moneyflow||null,daily_return:day.daily_return??null,market_return:day.market_return??null,down5_breadth:day.down5_breadth??null,screened:day.screened??null,name:pack.symbols?.[symbol]?.name??null,industry:pack.symbols?.[symbol]?.industry??null};
 }
 
 // Trading-activity facts from the five-minute bars completed by the crossing bar.

@@ -199,7 +199,8 @@ def classify_news(title, tickers, industry_of):
     text = str(title or "")
     industries = {name for name, words in INDUSTRY_KEYWORDS.items() if any(w in text for w in words)}
     for ticker in tickers or ():
-        industry = industry_of.get(str(ticker).zfill(6))
+        # Only raw six-digit codes are A shares; five-digit Hong Kong codes must not be zero-padded into one.
+        industry = industry_of.get(str(ticker)) if re.fullmatch(r"\d{6}", str(ticker)) else None
         if industry:
             industries.add(industry)
     return {

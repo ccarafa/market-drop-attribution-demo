@@ -30,6 +30,7 @@ BASE_FILES = [
     'sources.html', 'assets/sources.css', 'assets/sources.js', 'data/sources.json',
     'tools/build_sources.py', 'tools/check_data_sources.py', 'tests/test_data_sources.py',
     '.github/workflows/data-sources-check.yml',
+    'tools/build_industry_map.py',
 ]
 
 
@@ -137,18 +138,18 @@ def main() -> None:
     git('config', 'user.email', 'project@localhost')
     git('add', '--', *files)
     if git('diff', '--cached', '--quiet', check=False).returncode:
-        git('commit', '-m', 'Expand and collapse full evidence lists; explain GitHub settings access on sources page\n\n'
-            'Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>')
+        git('commit', '-m', 'Add fine-industry layer, peer co-movement and linked-company causes with date-stratified calibration\n\n'
+            'Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>')
     git('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', 'origin', 'HEAD:main')
     commit = git('rev-parse', 'HEAD').stdout.strip()
     gh('repo', 'edit', repository, '--description',
-       '市场事件归因系统：日度异动的市场、行业与个股特有分解，公告、新闻与成交盘口证据，样本内校准的原因概率')
+       '市场事件归因系统：日度异动的市场、行业、细分同行与个股特有分解，公告、新闻、同行联动与成交盘口证据，样本内校准的原因概率')
     result = {'status': 'pushed_waiting_pages', 'repository': repository,
               'url': pages['html_url'], 'commit': commit,
               'study_sha256': sha(ROOT / 'data/study.json'),
               'replay_sha256': sha(ROOT / 'data/replay.json'),
               'attribution_index_sha256': sha(ROOT / 'data/attribution/index.json'),
-              'data_scope': '2026-07 local historical daily evidence with provider announcement and finance-article metadata 2026-06-22..2026-08-03',
+              'data_scope': '2026-07 local historical daily evidence with provider announcement and finance-article metadata 2026-06-22..2026-08-03 and the public Shenwan 2021 industry classification',
               'all_new_provider_data_downloaded': False}
     (ROOT / '.runtime' / 'deployment.json').write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
