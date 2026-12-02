@@ -48,6 +48,7 @@ def build(evidence_dir, moneyflow_dir, status_path):
     index = json.loads((ROOT / "data/attribution/index.json").read_text(encoding="utf-8"))
     replay = json.loads((ROOT / "data/replay_evidence.json").read_text(encoding="utf-8"))
     status = json.loads(Path(status_path).read_text(encoding="utf-8")) if status_path and Path(status_path).is_file() else None
+    chain = index["metadata"].get("supply_chain") or {}
     announcements = manifest_coverage(manifest, "announcements")
     news = manifest_coverage(manifest, "news")
     moneyflow = moneyflow_coverage(moneyflow_dir)
@@ -76,11 +77,19 @@ def build(evidence_dir, moneyflow_dir, status_path):
          "coverage": {"rows": (index["metadata"].get("industry_classification") or {}).get("stocks"), "complete": True,
                       "first_day": (index["metadata"].get("industry_classification") or {}).get("as_of"), "last_day": (index["metadata"].get("industry_classification") or {}).get("as_of")},
          "status": "connected"},
+        *([{"id": "supply_chain", "name": "上市公司供应链研究数据库（客户、供应商）", "api": "CNRDS 工作簿：客户名称及收入、供应商名称及采购额",
+            "route": "中国研究数据服务平台（CNRDS）下载的工作簿，在本地转换为私有关系文件，不进入本站",
+            "auth": "机构订阅；数据只用于学术研究", "billing": "机构订阅", "limit": "原始表不得复制传播；本站只发布统计量、每个事件的计数和当日异动的上下游公司",
+            "fields": "披露公司、对手方名称与股票代码、公告日期、参控关系（金额与占比口径不一，未使用）",
+            "use": "上下游公司异动、有供应链往来行业的联动、开盘前信号（归因层 ⑤）。本研究数据来源于中国研究数据服务平台（CNRDS）上市公司供应链研究数据库",
+            "coverage": {"rows": chain.get("pairs_in_sample"), "first_day": str(chain.get("first_disclosure") or "") or None, "last_day": str(chain.get("last_disclosure") or "") or None, "complete": False},
+            "status": "connected"}] if chain else []),
         {"id": "local", "name": "本地快照档案", "api": "reports/202607_analysis（私有）", "route": "项目自有 2026 年 7 月逐笔快照汇总",
          "auth": "无（本地文件）", "billing": "—", "limit": "—",
          "fields": "末次价格、参考前收、成交量、价差、盘口失衡", "use": "事件定义、市场与行业中位数、成交盘口指标", "coverage": {"days": 23, "first_day": "20260701", "last_day": "20260731", "rows": 119652, "complete": True, "fetched_at": None}, "status": "connected"},
     ]
     available = [
+        {"name": "CNRDS 供应链库的完整下载", "reason": "当前工作簿不完整：覆盖全市场的供应商表只有 2018 至 2020 年的披露，客户表与另一份供应商表只含约 275 家披露公司。补齐全部公司、全部年份的客户表与供应商表后可直接重建"},
         {"name": "竞争企业信息 getEquCompInfo", "reason": "已验证可调用。内容来自招股说明书披露的竞争对手，全表超过 6 万行且同一关系按招股书版本重复；每 10 行计 50 万点，全量远超试用额度，未拉取"},
         {"name": "主要客户和供应商 getFdmtTrader", "reason": "已验证可调用，每 10 行计 20 万点。抽查 5 家公司的 2025 年报，4 家为“客户1、供应商1”式匿名披露，1 家具名但对手方不是上市公司，未用于归因"},
         {"name": "证券板块成分 getSecTypeRel、上市公司间参股 getEquTakeStock、股票行业分类 getEquIndustry", "reason": "已验证可调用，每 10 行计 100 万点；概念板块与参股关系的全市场拉取超出试用额度。行业分类已改用公开文件"},

@@ -158,8 +158,25 @@ def check_relations(event):
     ev, movers, news = event['ev'], hook('shard.movers'), hook('shard.news')
     sign = -1 if event['r'] < 0 else 1
     related = [pair[0] for pair in ev['related']]
+    chain = ev.get('chain') or {}
+    chain_movers = [item[0] for item in chain.get('mv', [])]
     listed = ev['peers'] + related + ev['peers_opp']
-    assert js("[...document.querySelectorAll('#attr-relations [data-mover]')].map(li=>li.dataset.mover)") == listed
+    assert js("[...document.querySelectorAll('#attr-relations [data-mover]')].map(li=>li.dataset.mover)") == listed + chain_movers
+    # Supply chain: named partners are movers of the event's direction, never the stock itself, and never more than the counts say.
+    assert js("document.querySelectorAll('#attr-chain').length") == 1
+    if hook('index')['metadata']['supply_chain']['names_published'] is False:   # the public build names no partner
+        assert not chain.get('mv') and not chain.get('fl'), chain
+        assert js("document.querySelectorAll('#attr-chain [data-chain-withheld]').length") == (1 if chain and sum(chain['same']) + sum(chain['fil']) > 0 else 0)
+    assert len(chain_movers) <= 6 and len(chain_movers) == len(set(chain_movers)) and event['symbol'] not in chain_movers
+    for code, role, year in chain.get('mv', []):
+        assert movers[code]['r'] * sign > 0.05 and role in ('customer', 'supplier', 'both') and 2000 < year < 2026, (code, role, year)
+    if chain:
+        assert sum(chain['same']) >= len(chain_movers) and chain['n'][0] + chain['n'][1] >= max(chain['same']) and len(chain['ind']) <= 4
+        assert all(moved >= 2 and moved / stocks >= 0.2 and links >= 5 for _, stocks, moved, links in chain['ind'])
+        assert 'CNRDS' in js("document.querySelector('#attr-chain').innerText")
+    pre = event.get('pre', [])
+    assert js("[...document.querySelectorAll('#attr-pre li[data-pre]')].map(li=>li.dataset.pre)") == pre
+    assert all(f.startswith('lead_') for f in pre)
     assert len(ev['peers']) <= 6 and len(related) <= 4 and len(ev['peers_opp']) <= 3
     for code in listed:
         mover = movers[code]
@@ -175,7 +192,20 @@ def check_relations(event):
     for code, link in ev['related']:
         assert str(link) in news and news[str(link)]['time'][:10] <= str(event['date'])[:4] + '-' + str(event['date'])[4:6] + '-' + str(event['date'])[6:]
     credited = {c['f'].split(':')[0] for c in event['causes'] if c['f'] != 'flow'}
-    assert 'peer_shock' not in credited, 'a single peer with news must not be credited beyond its industry day'
+    table = hook('index')['calibration'][('down' if event['r'] < 0 else 'up') + ':' + str(event['t'])]['features']
+    for cause in event['causes']:
+        if cause['f'] != 'flow':   # every credited cause passed its admission rule, and benchmarks are never causes
+            entry = table[cause['f']]
+            assert cause['p'] > 0 and entry.get('admitted', True) and (entry['credit_ratio'] if 'credit_basis' in entry else entry['likelihood_ratio']) >= 1.5, cause
+            assert not cause['f'].startswith('lead_own_prev')
+    families = {}
+    for cause in event['causes']:
+        if cause.get('g'):
+            families.setdefault(cause['g'], []).append(cause)
+    for members in families.values():   # a family counts once: its total equals the share its largest weight alone would get
+        flow = next(c for c in event['causes'] if c['f'] == 'flow')
+        expected = max(c['w'] for c in members) / flow['w']   # shard values are rounded to six decimals
+        assert len(members) > 1 and abs(sum(c['p'] for c in members) / flow['p'] - expected) < 5e-3 * max(1, expected), members
     if 'peer_cluster' in credited:
         assert same >= 2 and same / peers >= 0.2 and '同一交易日内' in js("document.querySelector('#attr-causes').innerText")
     if 'related_shock' in credited:
@@ -192,14 +222,25 @@ def exercise():
     assert summary['stock_days'] == 119652 and len(summary['dates']) == 23
     assert summary['strict_down5_events'] == 13246
     assert index['metadata']['calculation_type'] == 'retrospective_in_sample_association'
-    assert index['schema_version'] == 2 and index['metadata']['industry_classification']['stocks'] > 5000
+    assert index['schema_version'] == 3 and index['metadata']['industry_classification']['stocks'] > 5000
+    assert index['metadata']['version'] == 'attribution-v3' and 'CNRDS' in index['metadata']['supply_chain']['citation']
+    assert js("document.querySelectorAll('#attr-lead-table tr[data-lead]').length") >= 4
     assert summary['stocks_with_fine_group'] > 5000 and summary['cause_profile']['down:0.05']['peer_comovement'] > 0
     for key, table in index['calibration'].items():
         for feature, entry in table['features'].items():
-            kind = feature.split(':')[0]
-            if kind in ('peer_cluster', 'peer_shock', 'related_shock', 'news_industry', 'news_industry_regulator', 'peer_announcements'):
-                ratios = [entry['likelihood_ratio'], entry['within_date_ratio']] + ([entry['within_industry_date_ratio']] if kind in ('peer_shock', 'related_shock') else [])
-                assert abs(entry['credit_ratio'] - min(x for x in ratios if x is not None)) < 1e-9, (key, feature, entry)
+            if entry.get('reason') == 'no_support':
+                assert entry['events_with'] == 0 and entry['others_with'] == 0 and not entry['admitted'], (key, feature)
+            elif 'credit_basis' in entry:   # the credited ratio is the smallest required ratio, or nothing when one is missing
+                required = [entry['likelihood_ratio']] + [entry['ratios'][name] for name in entry['credit_basis'].split('+')]
+                if any(x is None for x in required):
+                    assert entry['credit_ratio'] is None and not entry['admitted'] and entry['reason'] == 'not_identified', (key, feature, entry)
+                else:
+                    assert abs(entry['credit_ratio'] - min(required)) < 1e-9, (key, feature, entry)
+                    assert not entry['admitted'] or entry['credit_ratio'] >= 1.5, (key, feature, entry)
+                if entry.get('placebo') and entry['admitted']:
+                    assert entry['placebo']['true'] > entry['placebo']['p95'], (key, feature, entry['placebo'])
+                if feature.startswith(('chain_', 'lead_', 'news_fine')) and entry['admitted']:
+                    assert entry['interval'][0] > 1 and entry['reason'] is None, (key, feature, entry)
             else:
                 assert entry['credit_ratio'] == entry['likelihood_ratio'], (key, feature)
     body = js('document.body.innerText')
@@ -283,6 +324,11 @@ def exercise():
     cluster_event = check_selected()
     assert cluster_event['id'] == clustered and cluster_event['ev']['peers']
     assert js("document.querySelector('#attr-relations h4 small').textContent").count('只') >= 2
+    chained = next((row['id'] for row in hook('events') if sum((row['ev'].get('chain') or {}).get('same', [0, 0])) > 0), None)
+    assert chained, 'expected at least one event with a supply-chain partner that moved on ' + other_date
+    js('window.attributionCauses.selectEvent(' + json.dumps(chained) + ')')
+    chain_event = check_selected()
+    assert chain_event['id'] == chained and '客户' in js("document.querySelector('#attr-chain').innerText")
     relation_seen = False
     for row in hook('events'):
         if row['ev']['related']:
@@ -304,8 +350,10 @@ def exercise():
     payload = json.loads(js('window._exportPayload', True))
     assert payload['event'] == expected['event'] and payload['calibration'] == expected['calibration']
     exported = payload['event']['ev']
-    assert set(payload['relations']['movers']) == set(exported['peers'] + exported['peers_opp'] + [pair[0] for pair in exported['related']])
-    assert payload['schema_version'] == 2 and all(m['return'] is not None for m in payload['relations']['movers'].values())
+    assert set(payload['relations']['movers']) == set(exported['peers'] + exported['peers_opp'] + [pair[0] for pair in exported['related']]
+                                                     + [item[0] for item in (exported.get('chain') or {}).get('mv', [])])
+    assert payload['schema_version'] == 3 and all(m['return'] is not None for m in payload['relations']['movers'].values())
+    assert payload['pre_open_signals'] == payload['event'].get('pre', []) and 'supply_chain' in payload
     assert payload['kind'] == 'daily_event_attribution' and payload['in_sample_association'] is True and payload['simulated'] is False
     assert payload['metadata']['limitations']
 
@@ -360,7 +408,7 @@ def exercise():
         'stock_days': summary['stock_days'], 'events_total': summary['events_total'],
         'strict_down5_events': summary['strict_down5_events'],
         'probability_mass_conserved': 'passed', 'filters_sort_pagination': 'passed',
-        'peer_block_matches_movers': 'passed', 'linked_company_article_shown': 'passed' if relation_seen else 'no linked company on the checked date',
+        'peer_block_matches_movers': 'passed', 'supply_chain_block': 'passed', 'pre_open_signals': 'passed', 'linked_company_article_shown': 'passed' if relation_seen else 'no linked company on the checked date',
         'date_shards': 'passed', 'export_matches_selection': 'passed',
         'loading_and_fetch_failure': 'passed', 'mobile_width': 390, 'mobile_layout': 'passed',
         'sources_page_without_secrets': 'passed',

@@ -137,7 +137,7 @@ def exercise():
     assert any(item.get('url') for e in payload['events'] for group in ('news_company','news_industry','macro') for item in e['evidence']['known'][group]+e['evidence']['later'][group])
     assert all(all(str(i['time'])<=e['evidence']['cutoff'] for g in e['evidence']['known'].values() for i in g) for e in payload['events'])
     # Peers and linked companies: end-of-day movers beyond 5%, falls listed first, rises only with their own evidence, links older than the day.
-    assert '同行与关联公司' in js("document.getElementById('popup-evidence').textContent") and '日终口径' in js("document.querySelector('#popup-evidence .evidence-group.relations').textContent")
+    assert '同行、关联公司与上下游' in js("document.getElementById('popup-evidence').textContent") and '日终口径' in js("document.querySelector('#popup-evidence .evidence-group.relations').textContent")
     relation_sets=[e['evidence']['relations'] for e in payload['events'] if e['evidence'].get('relations')]
     assert relation_sets and any(r['peers'] for r in relation_sets)
     for e in payload['events']:
@@ -148,6 +148,12 @@ def exercise():
         assert all(m['link']['time'][:10]<=e['evidence']['cutoff'][:10] and m['link']['url'] for m in r['related'])
         assert r['down']>=len(r['peers']) and r['down_with_evidence']<=r['down']<=r['peers_total']
         if e['evidence'].get('attribution'):assert len(e['evidence']['attribution']['shares'])==4
+        chain=r.get('chain') or {}
+        assert all(m['r']< -0.05 and m['symbol']!=e['symbol'] and m['role'] in ('customer','supplier','both') for m in chain.get('movers',[]))
+        if chain.get('names_published') is False:assert not chain.get('movers') and not chain.get('filers')
+        assert sum(chain.get('down',[0,0]))>=len(chain.get('movers',[]))
+    assert any((e['evidence'].get('relations') or {}).get('chain') for e in payload['events'])
+    assert '上下游' in js("document.querySelector('#popup-evidence .evidence-group.relations').textContent")
     screenshot('history')
     # Opening an older event and returning to its workspace must show that event's date and basis.
     js("document.querySelector('#history-list [data-event-id=\"1\"]').click()")
@@ -167,7 +173,7 @@ def exercise():
     assert js("document.getElementById('event-dialog').getBoundingClientRect().width<=window.innerWidth")
     assert js("document.querySelectorAll('#popup-evidence .evidence-group').length")==4
     screenshot('mobile-popup')
-    return {'pages':3,'stocks':8,'dates':23,'real_historical_threshold_trigger':'passed','real_evidence_with_timestamps_and_links':'passed','evidence_expand_collapse':'passed','peer_and_linked_company_block':'passed','all_stock_monitoring':'passed','simultaneous_event_queue':'passed','silent_seek':'passed','historical_event_chart_alignment':'passed','no_future_candles':'passed','network_blocked_replay':'passed','export_markers':'passed','mobile_width':390}
+    return {'pages':3,'stocks':8,'dates':23,'real_historical_threshold_trigger':'passed','real_evidence_with_timestamps_and_links':'passed','evidence_expand_collapse':'passed','peer_and_linked_company_block':'passed','supply_chain_block':'passed','all_stock_monitoring':'passed','simultaneous_event_queue':'passed','silent_seek':'passed','historical_event_chart_alignment':'passed','no_future_candles':'passed','network_blocked_replay':'passed','export_markers':'passed','mobile_width':390}
 
 try:
     end=time.time()+20

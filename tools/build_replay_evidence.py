@@ -39,7 +39,7 @@ def load_attribution_events(symbols):
     return index, wanted
 
 
-def relation_block(relations, row, windows, index, industry_map):
+def relation_block(relations, row, windows, index, industry_map, publish_chain_names=False):
     """Fine-industry peers and linked companies that fell or rose beyond 5% on the stock's day.
 
     The replay only raises falls, so "same direction" means down. Returns are
@@ -47,7 +47,7 @@ def relation_block(relations, row, windows, index, industry_map):
     """
     items = relations.items(row, windows, sign=-1)
     group = items["group"]
-    if not group and not items["related"]:
+    if not group and not items["related"] and not any(items["chain"]["partners"]):
         return None
     day = row["date"]
 
@@ -61,13 +61,23 @@ def relation_block(relations, row, windows, index, industry_map):
         if link:
             out["link"] = {"title": link["title"][:70], "source": link["source"], "url": link["url"], "time": attribution.iso(link["ts"])}
         return out
+    chain = items["chain"]
     return {"group": group[-1] if group else None, "level": group[0] if group else None, "peers_total": items["n"],
             "down": items["same"], "down_with_evidence": items["same_with_evidence"], "up": items["opposite"],
             "peers": [describe(code) for code in items["peers"]], "peers_opposite": [describe(code) for code in items["peers_opposite"]],
-            "related": [describe(code, record) for code, record in items["related"]]}
+            "related": [describe(code, record) for code, record in items["related"]],
+            # Disclosed listed customers and suppliers: counts, the partners that fell beyond 5% (named with role and year
+            # of latest disclosure), partners that filed before the open, and linked industries that clustered.
+            "chain": {"partners": chain["partners"], "down": chain["same"], "up": chain["opposite"], "previous_day": chain["previous_day"],
+                      "filings": chain["filings"], "linked_industries": chain["linked_industries"], "industries": chain["industries"],
+                      "names_published": bool(publish_chain_names),
+                      "movers": [{**describe(m["code"]), "role": m["role"], "year": m["year"]} for m in chain["movers"]] if publish_chain_names else [],
+                      "filers": ([{"symbol": f["code"], "name": index["stocks"].get(f["code"], {}).get("name"), "role": f["role"], "year": f["year"],
+                                   "title": f["title"], "time": f["time"], "label": FAMILIES[f["family"]][0]} for f in chain["filers"]]
+                                 if publish_chain_names else [])}}
 
 
-def build(daily, evidence_dir, moneyflow_dir=None, industry_map_path=None):
+def build(daily, evidence_dir, moneyflow_dir=None, industry_map_path=None, supply_chain_path=None, publish_chain_names=False):
     import pyarrow.parquet as pq
     replay = json.loads((ROOT / "data/replay.json").read_text(encoding="utf-8"))
     symbols = list(replay["symbols"])
@@ -81,7 +91,8 @@ def build(daily, evidence_dir, moneyflow_dir=None, industry_map_path=None):
     rows, _, market, _ = study.compute_study(records)
     daily_rows = {(r["symbol"], r["date"]): r for r in rows if r["symbol"] in symbols}
     calendar = attribution.Calendar(sorted({r["date"] for r in rows}))
-    relations = attribution.Relations(rows, attribution.fine_groups({r["symbol"] for r in rows}, industry_map), evidence, calendar)
+    chain, _ = attribution.load_supply_chain(supply_chain_path)
+    relations = attribution.Relations(rows, attribution.fine_groups({r["symbol"] for r in rows}, industry_map), evidence, calendar, chain, industry_map)
     market_by_day = {m["date"]: m for m in market}
     labels = index["feature_labels"]
     days = defaultdict(dict)
@@ -118,7 +129,8 @@ def build(daily, evidence_dir, moneyflow_dir=None, industry_map_path=None):
             attr = None
             if event:
                 attr = {"r": event["r"], "t": event["t"], "shares": event["shares"],
-                        "causes": [{**{k: c.get(k) for k in ("f", "p", "w", "lr", "er", "n", "wd")},
+                        "pre": [labels.get(f, f) for f in event.get("pre", [])],
+                        "causes": [{**{k: c.get(k) for k in ("f", "p", "w", "lr", "er", "n", "wd", "g")},
                                     "label": "成交与盘口交易本身（未被公开信息覆盖的部分）" if c["f"] == "flow" else labels.get(c["f"], c["f"]),
                                     "signals": [{"f": s["f"], "label": labels.get(s["f"], s["f"])} for s in c.get("signals", [])]} for c in event["causes"]],
                         "weak": [labels.get(f, f) for f in event.get("weak", [])],
@@ -134,12 +146,15 @@ def build(daily, evidence_dir, moneyflow_dir=None, industry_map_path=None):
                 "moneyflow": ({k: (attribution.compact(float(v), 2) if isinstance(v, (int, float)) else None) for k, v in moneyflow[(symbol, date)].items()}
                               if (symbol, date) in moneyflow else None),
                 "attribution": attr, "announcements": annos[:30], "news_company": news_company[:20], "news_industry": news_industry[:20],
-                "relations": relation_block(relations, row, windows, index, industry_map) if row and windows and row["return"] is not None else None,
+                "relations": (relation_block(relations, row, windows, index, industry_map, publish_chain_names)
+                              if row and windows and row["return"] is not None else None),
             }
     pack = {
-        "schema_version": 2,
+        "schema_version": 3,
         "metadata": {
-            "version": "replay-evidence-v2", "calculation_type": "retrospective_in_sample_association",
+            "version": "replay-evidence-v3", "calculation_type": "retrospective_in_sample_association",
+            "basis_labels": index.get("basis_labels"), "family_labels": index.get("family_labels"),
+            "supply_chain": index["metadata"].get("supply_chain"),
             "timezone": "Asia/Shanghai", "attribution_builder_sha256": index["metadata"]["builder_sha256"],
             "evidence_counts": index["metadata"]["evidence_counts"], "windows": attribution.WINDOW_LABELS,
             "min_lr": index["metadata"].get("min_lr"), "thresholds": index["metadata"]["thresholds"],
@@ -168,8 +183,10 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--moneyflow", type=Path)
     parser.add_argument("--industry-map", type=Path, help="Same map as build_attribution.py; needed for the peer layer")
+    parser.add_argument("--supply-chain", type=Path, help="Same private link file as build_attribution.py")
+    parser.add_argument("--publish-chain-names", action="store_true", help="Name supply-chain partners; only with permission to redistribute")
     args = parser.parse_args()
-    print(json.dumps(build(args.daily, args.evidence, args.moneyflow, args.industry_map), ensure_ascii=False))
+    print(json.dumps(build(args.daily, args.evidence, args.moneyflow, args.industry_map, args.supply_chain, args.publish_chain_names), ensure_ascii=False))
 
 
 if __name__ == "__main__":

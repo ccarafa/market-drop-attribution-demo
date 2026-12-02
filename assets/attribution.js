@@ -73,7 +73,7 @@ function causeNote(cause,event){
     return `${signals.length?'当日成交与盘口出现以下异常，属于交易本身的证据：':'未发现公开信息或明显的成交盘口异常；按本方法，剩余部分归于交易本身。'}${listed}`;
   }
   if(!finite(cause.lr))return '样本中没有足够观察用于校准。';
-  const basis=cause.wd===2?'该似然比取自同一交易日、同一一级行业内的比较，已扣除行业当日整体表现。':cause.wd===1?'该似然比取自同一交易日内的比较，已扣除当日全市场的整体表现。':'';
+  const basis=(index.basis_labels?.[String(cause.wd)]||'')+(cause.g?`与同属“${escapeText(index.family_labels?.[cause.g]||cause.g)}”的其他证据合并计权，只计一次。`:'');
   return `样本中出现该证据的股票日，${share(cause.er)} 当日${direction}超过 ${threshold}${finite(base)?`（全样本约 ${share(base)}）`:''}；似然比 ${number(cause.lr,2)}，${number(cause.n,0)} 个异动日出现过该证据。${basis}`;
 }
 
@@ -124,7 +124,7 @@ function toggleEvidence(button){
 $('attr-evidence').addEventListener('click',event=>{const button=event.target.closest('.evidence-toggle');if(button)toggleEvidence(button);});
 
 // One row per peer or linked company that moved beyond 5% the same day: its return, then why it moved.
-function moverRows(codes,links={}){
+function moverRows(codes,links={},notes={}){
   if(!codes?.length)return '<p class="empty-note">没有符合条件的公司。</p>';
   const line=(time,body)=>`<span class="mover-line"><span class="item-time">${timeText(time)}</span><span>${body}</span></span>`;
   const anchor=item=>item.url?`<a href="${escapeText(item.url)}" target="_blank" rel="noopener noreferrer">${escapeText(item.title)}</a>`:escapeText(item.title);
@@ -134,10 +134,32 @@ function moverRows(codes,links={}){
     const annos=(mover.a||[]).map(item=>line(item.time,`${escapeText(item.title)} <span class="tag">${escapeText(familyLabel(item.family))}</span>`)).join('');
     const news=resolveNews((mover.n||[]).map(id=>({id}))).map(item=>line(item.time,`${anchor(item)}${item.source?` <span class="tag">${escapeText(item.source)}</span>`:''}`)).join('');
     const none=annos||news?'':'<span class="mover-line muted">该公司自身没有同向公告或报道记录。</span>';
-    return `<li${index>=COLLAPSED?' data-extra hidden':''} data-mover="${escapeText(code)}"><span class="item-time mover-change ${mover.r>0?'up':'down'}">${percent(mover.r)}</span><span class="item-title"><strong>${escapeText(code)}</strong> ${escapeText(name||'名称未知')}${fine?`<small> · ${escapeText(fine)}</small>`:''}</span><span class="item-tags mover-evidence">${link}${annos}${news}${none}</span></li>`;
+    return `<li${index>=COLLAPSED?' data-extra hidden':''} data-mover="${escapeText(code)}"><span class="item-time mover-change ${mover.r>0?'up':'down'}">${percent(mover.r)}</span><span class="item-title"><strong>${escapeText(code)}</strong> ${escapeText(name||'名称未知')}${fine?`<small> · ${escapeText(fine)}</small>`:''}${notes[code]?` <span class="tag">${escapeText(notes[code])}</span>`:''}</span><span class="item-tags mover-evidence">${link}${annos}${news}${none}</span></li>`;
   }).join('');
   const toggle=codes.length>COLLAPSED?`<button type="button" class="evidence-toggle text-button" data-total="${codes.length}" aria-expanded="false">展开全部 ${codes.length} 条</button>`:'';
   return `<ul class="item-list mover-list">${rows}</ul>${toggle}`;
+}
+const ROLE={customer:'客户',supplier:'供应商',both:'客户兼供应商'};
+function chainSection(e){
+  const chain=e.ev?.chain;
+  if(!chain)return '<p class="empty-note" id="attr-chain">本股没有披露过的上市客户或供应商记录，所在行业也没有达到门槛的行业往来。</p>';
+  const word=e.r<0?'跌':'涨',pair=v=>Array.isArray(v)?v:[0,0];
+  const [customers,suppliers]=pair(chain.n),[sameC,sameS]=pair(chain.same),[prevC,prevS]=pair(chain.prev),[filC,filS]=pair(chain.fil);
+  const notes=Object.fromEntries((chain.mv||[]).map(([code,role,year])=>[code,`${ROLE[role]||role} · ${year} 年披露`]));
+  const head=customers+suppliers?`披露过的上市客户 ${number(customers,0)} 家、供应商 ${number(suppliers,0)} 家。当日同向${word}超 5%：客户 ${number(sameC,0)} 家、供应商 ${number(sameS,0)} 家；反向 ${number(chain.opp,0)} 家。前一交易日同向${word}超 5%：客户 ${number(prevC,0)} 家、供应商 ${number(prevS,0)} 家。开盘前发布同向重要公告：客户 ${number(filC,0)} 家、供应商 ${number(filS,0)} 家。`:'本股没有披露过的上市客户或供应商记录。';
+  const withheld=index.metadata?.supply_chain?.names_published===false&&(sameC+sameS+filC+filS)>0?'<p class="empty-note" data-chain-withheld>这些上下游公司的名单没有公开：关系数据的使用授权限于学术研究，不含转载。</p>':'';
+  const movers=(chain.mv||[]).length?`<p class="empty-note">当日同向大幅波动的上下游公司（至多列 6 家）：</p>${moverRows(chain.mv.map(item=>item[0]),{},notes)}`:withheld;
+  const filers=(chain.fl||[]).length?`<p class="empty-note">开盘前发布同向重要公告的上下游公司：</p><ul class="item-list">${chain.fl.map(([code,role,year,title,time,family])=>`<li><span class="item-time">${timeText(time)}</span><span class="item-title"><strong>${escapeText(code)}</strong> ${escapeText(stockName(code)||'')}：${escapeText(title)}</span><span class="item-tags"><span class="tag">${escapeText(ROLE[role]||role)} · ${escapeText(year)} 年披露</span><span class="tag">${escapeText(familyLabel(family))}</span></span></li>`).join('')}</ul>`:'';
+  const industries=(chain.ind||[]).length?`<p class="empty-note">有供应链往来、当日集中${word}的行业（共 ${number(chain.li,0)} 个有往来的二级行业）：</p><ul class="limitation-list">${chain.ind.map(([name,stocks,moved,links])=>`<li>${escapeText(name)}：${number(stocks,0)} 只股票中 ${number(moved,0)} 只${word}超 5%；两行业之间披露的公司关系 ${number(links,0)} 对</li>`).join('')}</ul>`:(chain.li?`<p class="empty-note">有供应链往来的二级行业 ${number(chain.li,0)} 个，当日没有集中${word}的。</p>`:'');
+  return `<div id="attr-chain"><p class="empty-note"><strong>上下游（披露的客户与供应商）</strong>　${head}</p>${movers}${filers}${industries}<p class="empty-note">客户与供应商关系取自公司披露，数据来源于中国研究数据服务平台（CNRDS）；多数披露于 2018 至 2020 年，可能已经变化。</p></div>`;
+}
+function preOpenBlock(e){
+  const table=index.calibration?.[calibrationKey(e)],word=e.r<0?'下跌':'上涨',items=e.pre||[];
+  if(!items.length)return '<div class="evidence-block" id="attr-pre"><h4>开盘前已出现的信号<small>只用前一交易日与开盘前的信息</small></h4><p class="empty-note">没有。</p></div>';
+  const rows=items.map(f=>{const c=table?.features?.[f]||{},halves=(c.halves||[]).map(v=>finite(v)?number(v,2):'—').join(' / ');
+    const verdict=c.reason==='benchmark'?'基准':c.admitted?'计入':(index.reason_labels?.[c.reason]||'未计入');
+    return `<li data-pre="${escapeText(f)}">${escapeText(featureLabel(f))}<br><small>出现该信号的股票日中 ${share(c.event_rate_given_feature)} 当日${word}超过 ${number(e.t*100,0)}%（同期全样本 ${share(table?.base_rate_lead)}）；计权比值 ${finite(c.credit_ratio)?number(c.credit_ratio,2):'无法识别'}${c.interval?`，区间 ${number(c.interval[0],2)} 至 ${number(c.interval[1],2)}`:''}${halves?`；前半段 / 后半段 ${halves}`:''}。${escapeText(verdict)}。</small></li>`;}).join('');
+  return `<div class="evidence-block" id="attr-pre"><h4>开盘前已出现的信号<small>只用前一交易日与开盘前的信息；样本内关联，不是预测检验</small></h4><ul class="limitation-list">${rows}</ul></div>`;
 }
 function relationBlock(e){
   const ev=e.ev||{},fineName=stockFine(e.symbol),[peerCount,same,withEvidence,opposite]=Array.isArray(e.pg)?e.pg:[0,0,0,0],word=e.r<0?'跌':'涨';
@@ -146,7 +168,7 @@ function relationBlock(e){
   const peers=fineName?`<p class="empty-note">同向大幅波动的同行（有自身消息者在前，最多列 6 只）：</p>${moverRows(ev.peers)}`:'';
   const linked=related.length?`<p class="empty-note">关联公司（此前被财经文章共同提及，不属同一细分行业）：</p>${moverRows(related.map(pair=>pair[0]),links)}`:'';
   const contrary=(ev.peers_opp||[]).length?`<p class="empty-note">方向相反且有自身消息的同行（共 ${number(opposite,0)} 只反向超 5%，不计入原因）：</p>${moverRows(ev.peers_opp)}`:'';
-  return `<div class="evidence-block" id="attr-relations"><h4>同行与关联公司<small>${head}</small></h4>${peers}${linked}${contrary}<p class="empty-note">涨跌幅为当日收盘口径，说明联动，不指明由谁带动。</p></div>`;
+  return `<div class="evidence-block" id="attr-relations"><h4>同行、关联公司与上下游<small>${head}</small></h4>${peers}${linked}${contrary}${chainSection(e)}<p class="empty-note">涨跌幅为当日收盘口径，说明联动，不指明由谁带动。</p></div>`;
 }
 
 function renderEvidence(){
@@ -157,23 +179,26 @@ function renderEvidence(){
   if(e.mf){flowRows.push(['主力（大单+超大单）净流入',mfShare(mf.mainFlow)],['超大单净流入',mfShare(mf.netFlowXL)],['大单净流入',mfShare(mf.netFlowL)],['中小单净流入',mfShare(mf.smainFlow)],['全部净流入',mfShare(mf.netFlow)],['当日成交额',finite(mf.turnoverValue)?`${compact(mf.turnoverValue)} 元`:'—'],['成交笔数',whole(mf.dealAmount)]);}
   if(Object.keys(flow).length){flowRows.push(['开盘跳空',percent(flow.gap_return)],['最大 5 分钟跌幅',`${percent(flow.min_bar_return)}（${barTime(flow.min_bar_at)}）`],['最大 5 分钟涨幅',`${percent(flow.max_bar_return)}（${barTime(flow.max_bar_at)}）`],['日内最大回撤',`${percent(flow.max_drawdown)}（${barTime(flow.max_drawdown_at)}）`],['主动买入减卖出占比',finite(flow.net_buy_share)?`${flow.net_buy_share>0?'+':''}${number(flow.net_buy_share*100,1)} 百分点`:'—'],['大额成交占成交额',share(flow.big_print_share)],['笔均成交额',compact(flow.avg_trade_value)],['触及跌停快照数',number(flow.at_low_limit_snaps,0)],['跌停封单最大量',compact(flow.low_limit_queue_max)],['触及涨停快照数',number(flow.at_high_limit_snaps,0)]);}
   const contrary=(e.contrary||[]).map(f=>`<li>${escapeText(featureLabel(f))}</li>`).join('');
-  const weak=(e.weak||[]).map(f=>`<li>${escapeText(featureLabel(f))}</li>`).join('');
+  const table=index.calibration?.[calibrationKey(e)],why=f=>{const r=table?.features?.[f]?.reason;return r&&r!=='below_threshold'?`（${escapeText(index.reason_labels?.[r]||r)}）`:'';};
+  const weak=(e.weak||[]).map(f=>`<li>${escapeText(featureLabel(f))}${why(f)}</li>`).join('');
   const explain=(e.explain||[]).map(f=>`<li>${escapeText(featureLabel(f))}</li>`).join('');
   $('attr-evidence').innerHTML=`<div class="evidence-block"><h4>本公司公告<small>${number((ev.announcements||[]).length,0)} 条，按窗口标注</small></h4>${itemRows(ev.announcements,'anno')}</div>
   <div class="evidence-block"><h4>直接提及本股的财经文章<small>公众号来源，仅标题与链接</small></h4>${itemRows(resolveNews(ev.news_company),'news')}</div>
   <div class="evidence-block"><h4>本行业报道<small>${escapeText(e.industry||'无行业标签')}</small></h4>${itemRows(resolveNews(ev.news_industry),'news')}</div>
+  <div class="evidence-block" id="attr-fine-news"><h4>细分行业报道<small>标题含“${escapeText(index?.stocks?.[e.symbol]?.l3||'细分行业')}”去掉级别标记后的名称</small></h4>${itemRows(resolveNews(ev.news_fine),'news')}</div>
+  ${preOpenBlock(e)}
   ${relationBlock(e)}
   <div class="evidence-block"><h4>当日宏观、政策与市场背景<small>同日全市场共享</small></h4>${itemRows(macro.map(item=>({...item,window:'pre_open'})),'news')}</div>
   <div class="evidence-block"><h4>成交、资金流向与盘口<small>日汇总、供应商资金流向拆分与快照代理指标</small></h4><dl class="flow-grid">${flowRows.map(([k,v])=>`<dt>${escapeText(k)}</dt><dd>${v}</dd>`).join('')}</dl>${e.mf?'<p class="empty-note">资金流向按单笔成交金额分为小单、中单、大单、超大单；主力 = 大单 + 超大单。它描述成交单的大小，不识别交易者身份。</p>':''}</div>
-  <div class="evidence-block"><h4>未计入原因的证据<small>反向、关联较弱或事后披露</small></h4>${contrary?`<p class="empty-note">与本次方向相反的信息：</p><ul class="limitation-list">${contrary}</ul>`:''}${weak?`<p class="empty-note">出现但样本关联较弱（似然比低于 ${number(index.metadata?.min_lr??1.5,1)}）：</p><ul class="limitation-list">${weak}</ul>`:''}${explain?`<p class="empty-note">当日收盘后的事后披露：</p><ul class="limitation-list">${explain}</ul>`:''}${!contrary&&!weak&&!explain?'<p class="empty-note">没有反向、弱关联或事后披露记录。</p>':''}</div>`;
+  <div class="evidence-block"><h4>未计入原因的证据<small>反向、关联较弱或事后披露</small></h4>${contrary?`<p class="empty-note">与本次方向相反的信息：</p><ul class="limitation-list">${contrary}</ul>`:''}${weak?`<p class="empty-note">出现但未计入（计权比值低于 ${number(index.metadata?.min_lr??1.5,1)}，或未通过括号内的检验）：</p><ul class="limitation-list">${weak}</ul>`:''}${explain?`<p class="empty-note">当日收盘后的事后披露：</p><ul class="limitation-list">${explain}</ul>`:''}${!contrary&&!weak&&!explain?'<p class="empty-note">没有反向、弱关联或事后披露记录。</p>':''}</div>`;
   $('attr-availability').textContent=`日度证据可用时间：${dateTime(shard?.available_at)}。事件标识 ${e.id}。公告与文章时间为来源发布时间（上海时间）。`;
 }
 
 function exportEvent(){
   if(!selected)return;
-  const moved=[...(selected.ev?.peers||[]),...(selected.ev?.peers_opp||[]),...(selected.ev?.related||[]).map(pair=>pair[0])];
+  const moved=[...(selected.ev?.peers||[]),...(selected.ev?.peers_opp||[]),...(selected.ev?.related||[]).map(pair=>pair[0]),...(selected.ev?.chain?.mv||[]).map(item=>item[0])];
   const movers=Object.fromEntries([...new Set(moved)].map(code=>{const m=shard?.movers?.[code]||{};return [code,{name:stockName(code),fine_industry:stockFine(code),return:m.r??null,announcements:m.a||[],articles:resolveNews((m.n||[]).map(id=>({id})))}];}));
-  const payload={schema_version:2,kind:'daily_event_attribution',in_sample_association:true,simulated:false,event:selected,news_items:{company:resolveNews(selected.ev?.news_company),industry:resolveNews(selected.ev?.news_industry)},relations:{fine_industry:stockFine(selected.symbol),level:stockFine(selected.symbol)?fineLevel(selected.symbol):null,movers,links:resolveNews((selected.ev?.related||[]).map(pair=>({id:pair[1],linked_company:pair[0]})))},macro_news:shard?.macro_news||[],labels:{features:Object.fromEntries((selected.causes||[]).map(c=>[c.f,featureLabel(c.f)])),families:index.families,windows:index.window_labels},calibration:index.calibration?.[calibrationKey(selected)],metadata:{version:index.metadata?.version,builder_sha256:index.metadata?.builder_sha256,limitations:index.metadata?.limitations}};
+  const payload={schema_version:3,kind:'daily_event_attribution',in_sample_association:true,simulated:false,event:selected,news_items:{company:resolveNews(selected.ev?.news_company),industry:resolveNews(selected.ev?.news_industry),fine_industry:resolveNews(selected.ev?.news_fine)},supply_chain:{...(selected.ev?.chain||{}),source:index.metadata?.supply_chain?.citation||null},pre_open_signals:selected.pre||[],relations:{fine_industry:stockFine(selected.symbol),level:stockFine(selected.symbol)?fineLevel(selected.symbol):null,movers,links:resolveNews((selected.ev?.related||[]).map(pair=>({id:pair[1],linked_company:pair[0]})))},macro_news:shard?.macro_news||[],labels:{features:Object.fromEntries((selected.causes||[]).map(c=>[c.f,featureLabel(c.f)])),families:index.families,windows:index.window_labels},calibration:index.calibration?.[calibrationKey(selected)],metadata:{version:index.metadata?.version,builder_sha256:index.metadata?.builder_sha256,limitations:index.metadata?.limitations}};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=`attribution_${selected.id}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('已导出本事件的归因记录。');
 }
@@ -199,7 +224,7 @@ async function loadDate(date){
     const files=(LEVEL_FILES[$('attr-threshold').value]||LEVEL_FILES['0.05']).map(level=>manifest[level]?.file||`data/attribution/events/${date}-${Math.round(Number(level)*100)}.json`);
     for(const file of files)if(!shardCache.has(file))shardCache.set(file,fetchJSON(file).catch(error=>{shardCache.delete(file);throw error;}));
     const parts=await Promise.all(files.map(file=>shardCache.get(file)));if(version!==loadVersion)return;
-    if(parts.some(part=>part.schema_version!==2||!Array.isArray(part.events)||String(part.date)!==String(date)))throw Error('分片格式无效');
+    if(parts.some(part=>part.schema_version!==3||!Array.isArray(part.events)||String(part.date)!==String(date)))throw Error('分片格式无效');
     shard={date:parts[0].date,available_at:parts[0].available_at,market:parts[0].market,macro_news:parts[0].macro_news||[],news:Object.assign({},...parts.map(part=>part.news||{})),movers:Object.assign({},...parts.map(part=>part.movers||{})),events:parts.flatMap(part=>part.events)};
     events=shard.events;
     for(const event of events){event.industry=stockIndustry(event.symbol);event.name=stockName(event.symbol);}
@@ -217,7 +242,7 @@ async function initialize(){
   status('正在载入归因索引…');$('attr-retry').hidden=true;controls.forEach(id=>$(id).disabled=true);
   try{
     const result=await fetchJSON('data/attribution/index.json');
-    if(result.schema_version!==2||!result.summary||!result.shards)throw Error('索引格式无效');
+    if(result.schema_version!==3||!result.summary||!result.shards)throw Error('索引格式无效');
     index=result;
     const summary=index.summary,counts=index.metadata?.evidence_counts||{};
     $('attr-stock-total').textContent=number(Object.keys(index.stocks||{}).length,0);$('attr-date-total').textContent=number((summary.dates||[]).length,0);
@@ -226,6 +251,10 @@ async function initialize(){
     $('attr-date').innerHTML=dates.map(date=>`<option value="${date}">${dateText(date)}（${number(index.shards?.[String(date)]?.events,0)}）</option>`).join('');
     const population=summary.population,cal=index.calibration?.['down:0.05'];
     $('attr-calibration-note').textContent=`校准样本：${number(population,0)} 个筛查后股票日；其中严格下跌超过 5% 的 ${number(cal?.events,0)} 个，基准发生率 ${share(cal?.base_rate)}。`;
+    const leadRows=key=>{const table=index.calibration?.[key];if(!table)return '';const word=key.startsWith('down')?'下跌':'上涨';
+      return Object.entries(table.features).filter(([f,c])=>f.startsWith('lead_')&&(/:(down|neg)$/.test(f))===key.startsWith('down')).sort((a,b)=>(b[1].credit_ratio??0)-(a[1].credit_ratio??0)).map(([f,c])=>`<tr data-lead="${escapeText(f)}"><td>${escapeText(featureLabel(f))}</td><td class="num">${word}</td><td class="num">${number((c.events_with||0)+(c.others_with||0),0)}</td><td class="num">${share(c.event_rate_given_feature)} / ${share(table.base_rate_lead)}</td><td class="num">${finite(c.credit_ratio)?number(c.credit_ratio,2):'—'}${c.interval?`（${number(c.interval[0],2)}–${number(c.interval[1],2)}）`:''}</td><td class="num">${(c.halves||[]).map(v=>finite(v)?number(v,2):'—').join(' / ')||'—'}</td><td>${c.reason==='benchmark'?'基准':c.admitted?'计入':escapeText(index.reason_labels?.[c.reason]||'未计入')}</td></tr>`).join('');};
+    const leadBody=leadRows('down:0.05')+leadRows('up:0.05');
+    $('attr-lead-table').innerHTML=leadBody?`<table><thead><tr><th>开盘前信号</th><th>方向</th><th>出现的股票日</th><th>出现后的异动率 / 同期全样本</th><th>计权比值（区间）</th><th>前半段 / 后半段</th><th>结论</th></tr></thead><tbody>${leadBody}</tbody></table>`:'';
     $('attr-limitations').innerHTML=(index.metadata?.limitations||[]).map(text=>`<li>${escapeText(text)}</li>`).join('');
     controls.forEach(id=>$(id).disabled=false);
     await loadDate(dates[0]);
