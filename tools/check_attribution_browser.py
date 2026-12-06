@@ -26,7 +26,7 @@ TOLERANCE = 1e-12
 
 
 def asset_hashes():
-    files = [ROOT / PAGE, ROOT / 'sources.html', ROOT / 'roadmap.html', ROOT / 'data/roadmap.json', ROOT / 'data/sources.json', ROOT / 'data/attribution/index.json',
+    files = [ROOT / PAGE, ROOT / 'sources.html', ROOT / 'roadmap.html', ROOT / 'warning.html', *sorted((ROOT / 'data/warning').glob('*.json')), ROOT / 'data/roadmap.json', ROOT / 'data/sources.json', ROOT / 'data/attribution/index.json',
              *sorted((ROOT / 'assets').glob('*.js')), *sorted((ROOT / 'assets').glob('*.css')),
              *sorted((ROOT / 'data/attribution/events').glob('*.json'))]
     return {file.relative_to(ROOT).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest() for file in files}
@@ -433,6 +433,65 @@ def exercise():
     assert js('document.documentElement.scrollWidth<=window.innerWidth+1')
     screenshot('roadmap-mobile')
     cdp('Emulation.setDeviceMetricsOverride', {'width': 1480, 'height': 1060, 'deviceScaleFactor': 1, 'mobile': False})
+
+    # The early-warning pilot page repeats the result file: counts add up, every list has the same size, and the page says what it is not.
+    cdp('Page.reload', {'ignoreCache': True})
+    wait("window.attributionRoadmap?.data && document.querySelector('#roadmap-status').hidden")
+    pilot_url = js("[...document.querySelectorAll('a[href]')].find(el=>el.getAttribute('href').split('?')[0]==='warning.html')?.href")
+    assert pilot_url and urlsplit(pilot_url).netloc == site_origin
+    cdp('Page.navigate', {'url': pilot_url})
+    pilot_ready = "window.warningPilot?.state.results && document.querySelector('#warn-status').hidden"
+    wait(pilot_ready)
+    pilot = json.loads((ROOT / 'data/warning/results.json').read_text(encoding='utf-8'))
+    lists_file = json.loads((ROOT / 'data/warning/lists.json').read_text(encoding='utf-8'))
+    assert hashlib.sha256((ROOT / 'data/warning/lists.json').read_bytes()).hexdigest() == pilot['lists_sha256']
+    days, names, size = pilot['warning_days'], pilot['list_names'], pilot['params']['list_size']
+    assert len(days) == 8 and lists_file['warning_days'] == days and all(len(d['rankings'][n]) >= size for d in lists_file['daily'] for n in names)
+    for spec in pilot['specs'].values():
+        for entry in list(spec['lists'].values()) + list(spec['base'].values()):
+            total = entry['total']
+            assert sum(total[c] for c in pilot['classes']) == total['warnings'] and total['judged'] == total['early'] + total['late'] + total['none']
+            assert sum(d['early'] for d in entry['per_day']) == total['early'] and sum(d['warnings'] for d in entry['per_day']) == total['warnings']
+        assert all(spec['lists'][n]['total']['warnings'] == size * len(days) for n in names)
+        assert spec['base']['pool']['total']['early'] == spec['base']['strong_pool']['total']['early']
+    def result_rows():
+        return js("[...document.querySelectorAll('#warn-results tbody tr')].map(tr=>[tr.dataset.list,...[...tr.cells].slice(1,8).map(td=>Number(td.innerText.replace(/,/g,'')))])")
+    for spec_name in ('adaptive', 'uniform', 'single'):
+        js(f"document.querySelector('#warn-specs button[data-spec=\"{spec_name}\"]').click()")
+        wait(f"window.warningPilot.state.spec==='{spec_name}'")
+        shown = result_rows()
+        assert [row[0] for row in shown] == names + ['pool', 'strong_pool']
+        for row in shown:
+            total = (pilot['specs'][spec_name]['lists'].get(row[0]) or pilot['specs'][spec_name]['base'][row[0]])['total']
+            assert row[1:] == [total[k] for k in ('warnings', 'judged', 'early', 'late', 'none', 'undetermined', 'unsellable')], (spec_name, row)
+        assert js("document.querySelectorAll('#warn-diff tr[data-diff]').length") == len(pilot['specs'][spec_name]['differences'])
+        assert js("document.querySelectorAll('#warn-events tr[data-list]').length") == len(names)
+        assert js("document.querySelectorAll('#warn-days tbody tr').length") == len(names) + 3
+    js("document.querySelector('#warn-specs button[data-spec=\"adaptive\"]').click()")
+    pilot_warnings = json.loads((ROOT / 'data/warning/warnings.json').read_text(encoding='utf-8'))
+    assert pilot_warnings['lists_sha256'] == pilot['lists_sha256']
+    for day, saved in zip(pilot_warnings['days'], lists_file['daily']):      # the published warnings are the saved lists, in order
+        assert day['date'] == saved['date'] and all([row[0] for row in day['lists'][n]] == saved['rankings'][n][:size] for n in names)
+    assert js("document.querySelectorAll('#warn-viewer tbody tr').length") == size
+    js("const s=document.querySelector('#warn-list');s.value='recent_fall';s.dispatchEvent(new Event('change'))")
+    shown_codes = js("[...document.querySelectorAll('#warn-viewer tbody tr')].map(tr=>tr.dataset.code)")
+    assert shown_codes == lists_file['daily'][0]['rankings']['recent_fall'][:size]
+    assert js("document.querySelectorAll('#warn-viewer tr[data-class=early]').length") == 0     # a stock already falling is never an early detection
+    assert js("document.querySelectorAll('#warn-samples .sample').length") == len(pilot['samples']) > 0
+    text = js('document.body.innerText')
+    assert all(pilot['events'][s]['detection'][n]['detected_and_classed_early'] <= pilot['events'][s]['detection'][n]['detected'] <= pilot['events'][s]['recall_upper_bound']
+               for s in pilot['events'] for n in names)
+    assert pilot['specs']['adaptive']['lists']['recent_fall']['not_weak'] == 0 and all(pilot['specs']['adaptive']['lists'][n]['not_weak'] == size * len(days) for n in names[2:])
+    for phrase in ('不是对方法好坏的检验', '本页不评估', '以原文为准', '不是置信区间', '不表示因果', '定义造成的', '同一段行情'):
+        assert phrase in text, phrase
+    assert js('document.documentElement.scrollWidth<=window.innerWidth+1')
+    screenshot('warning-desktop')
+    cdp('Emulation.setDeviceMetricsOverride', {'width': 390, 'height': 844, 'deviceScaleFactor': 1, 'mobile': True})
+    cdp('Page.reload', {'ignoreCache': True})
+    wait(pilot_ready)
+    assert js('document.documentElement.scrollWidth<=window.innerWidth+1')
+    screenshot('warning-mobile')
+    cdp('Emulation.setDeviceMetricsOverride', {'width': 1480, 'height': 1060, 'deviceScaleFactor': 1, 'mobile': False})
     return {
         'stock_days': summary['stock_days'], 'events_total': summary['events_total'],
         'strict_down5_events': summary['strict_down5_events'],
@@ -440,7 +499,7 @@ def exercise():
         'peer_block_matches_movers': 'passed', 'supply_chain_block': 'passed', 'pre_open_signals': 'passed', 'linked_company_article_shown': 'passed' if relation_seen else 'no linked company on the checked date',
         'date_shards': 'passed', 'export_matches_selection': 'passed',
         'loading_and_fetch_failure': 'passed', 'mobile_width': 390, 'mobile_layout': 'passed',
-        'sources_page_without_secrets': 'passed', 'roadmap_page': 'passed',
+        'sources_page_without_secrets': 'passed', 'roadmap_page': 'passed', 'warning_pilot_page': 'passed',
     }
 
 

@@ -138,6 +138,88 @@ def requirements(numbers):
     ]
 
 
+def pilot_numbers():
+    """Headline counts of the early-warning pilot, read from its published result file; None before the pilot is built."""
+    path = ROOT / "data" / "warning" / "results.json"
+    if not path.exists():
+        return None
+    results = json.loads(path.read_text(encoding="utf-8"))
+    main, control = results["specs"]["adaptive"], results["specs"]["uniform"]
+
+    def rate(spec, name):
+        return (spec["lists"].get(name) or spec["base"][name])["total"]["early_rate"]
+    return {"days": len(results["warning_days"]), "size": results["params"]["list_size"], "horizon": results["params"]["horizon"],
+            "window": results["params"]["window"], "pool": results["pool"]["mean_size"],
+            "events_uniform": results["events"]["uniform"]["events"], "events_adaptive": results["events"]["adaptive"]["events"],
+            "eligible_adaptive": results["events"]["adaptive"]["eligible"],
+            "detected_cross": results["events"]["adaptive"]["detection"]["cross"]["detected"],
+            "main": {name: rate(main, name) for name in ("volatility", "recent_fall", "own", "cross", "volatility_strong", "recent_fall_strong", "strong_pool", "pool")},
+            "control": {name: rate(control, name) for name in ("volatility", "recent_fall", "own", "cross", "volatility_strong", "recent_fall_strong", "strong_pool", "pool")},
+            "fall": {name: main["lists"][name]["total"]["fall_rate"] for name in ("own", "cross", "volatility", "recent_fall")},
+            "rise": {name: main["lists"][name]["total"]["rise_rate"] for name in ("own", "cross", "volatility", "recent_fall")},
+            "drivers": results["events"]["adaptive"]["drivers"]["all"], "threshold_median": results["adaptive_threshold"]["median"]}
+
+
+def with_pilot(rows, pilot):
+    """The requirement rows with the state reached by the early-warning pilot written in; unchanged without the pilot."""
+    if not pilot:
+        return rows
+    m, c, days, size = pilot["main"], pilot["control"], pilot["days"], pilot["size"]
+    scope = f"只有一个月、{days} 个预警日，是程序与口径的试点，得不出方法好坏的结论。"
+    changes = {
+        "急跌事件的定义": {
+            "now": (f"预警试点已按多日窗口定义急跌：预警日之后 {pilot['horizon']} 个交易日内任一段 {pilot['window']} 个交易日的收盘跌幅超过门槛，"
+                    f"相隔不超过 {pilot['window']} 个交易日的越线日并为一轮，并给出起跌日。7 月的事件库在统一门槛 10% 下有 {pilot['events_uniform']:,} 轮，"
+                    f"在自适应门槛下有 {pilot['events_adaptive']:,} 轮；单日跌幅超过 5% 作为补充口径。日收益用交易所参考前收盘计算，相当于复权。无法判定的样本单独列出。"),
+            "can_do": "已在 7 月样本上做出，见预警试点页。课题说明的观察期是“未来几周”，样本只容得下 10 个交易日。", "status": "partial"},
+        "两种跌幅门槛": {
+            "now": (f"两种口径都已算出并分别报告：自适应门槛取 2 倍日波动率乘以根号 3，限制在 6% 至 20%，只用到前一交易日的历史，预警日锁定，中位数 {pilot['threshold_median']:.1%}；"
+                    "统一门槛取 10%。两者都没有按“发生急跌的观察期占比”校准，自适应门槛也没有用到历史跌幅。"),
+            "can_do": "程序和单元测试已有；校准要等多年数据。", "status": "partial"},
+        "预警时点与可用信息": {
+            "now": "预警试点的名单只用预警日前一交易日及以前的行情，公告截至预警日 09:30，比“收盘前”更早；名单先生成、存盘并记录哈希，之后才计算结果。没有用预警日盘中的信息。",
+            "can_do": "服务器恢复连接后，用全市场五分钟 K 线把截止时点推到收盘前的固定时刻。", "needs": "不需要新数据，需要服务器上的五分钟数据。", "status": "partial"},
+        "两个简单基准与等量比较": {
+            "now": (f"已在 {days} 个预警日上做了同一股票池、每天各 {size} 只的比较。主口径下的提前发现率：基准一 {m['volatility']:.2%}，基准二 {m['recent_fall']:.2%}，"
+                    f"只用本股信息的候选方法 {m['own']:.2%}，加入同行信息的 {m['cross']:.2%}；从尚未走弱的股票里随机取的期望是 {m['strong_pool']:.2%}。" + scope),
+            "can_do": "比较程序已经写定并经过独立复核，换上多年数据即可重跑。", "status": "partial"},
+        "提前发现的认定": {
+            "now": (f"三项条件已写成程序：起跌日比预警日晚至少 5 个交易日；预警前尚未明显走弱；预警日有成交且没有封在跌停价。停牌、封跌停和无法判定的预警单独列出。"
+                    f"自适应门槛下有可能被提前发现的事件 {pilot['eligible_adaptive']:,} 轮，加入同行信息的名单发现了 {pilot['detected_cross']:,} 轮。" + scope),
+            "can_do": "“尚未明显走弱”的标准和起跌日规则是试点自定的，需要课题组确认。", "status": "partial"},
+        "区分方向": {
+            "now": (f"预警试点对每份名单并排报告了急跌率和大涨率。主口径下，加入同行信息的名单急跌率 {pilot['fall']['cross']:.1%}、大涨率 {pilot['rise']['cross']:.1%}；"
+                    f"基准一是 {pilot['fall']['volatility']:.1%} 和 {pilot['rise']['volatility']:.1%}。"),
+            "can_do": "已做，见预警试点页。", "status": "partial"},
+        "风险归因与风险说明": {
+            "now": (f"预警试点把事件库里的每一轮下跌按规则归入五类驱动因素（可多选）：市场情绪 {pilot['drivers']['market']:.1%}，交易踩踏 {pilot['drivers']['stampede']:.1%}，"
+                    f"政策监管 {pilot['drivers']['policy']:.1%}，基本面 {pilot['drivers']['fundamentals']:.1%}，流动性 {pilot['drivers']['liquidity']:.1%}；并按成交额和行业分组，给出 6 条风险说明样例。这些是标签，不是因果。"),
+            "can_do": "已做，见预警试点页。没有市值数据，规模用成交额代替。", "status": "partial"},
+        "跨股票的线索": {
+            "now": (f"预警试点比较了同一套排名加入“不含本股的同行流动性与资金流”前后的结果：加入前提前发现率 {m['own']:.2%}，加入后 {m['cross']:.2%}。"
+                    "版本 3 还检验过细分同行、上下游公司和有往来行业的联动。"),
+            "can_do": "已做，见预警试点页。", "status": "partial"},
+        "检验设计": {
+            "now": ("预警试点先独立列出急跌事件，再核对各名单，没被提前发现的记为漏报；规则在看结果之前写定，方案和结果各经一位不带上下文的复核人检查；名单生成只用预警日之前的数据，有单元测试。"
+                    "训练、验证、测试的时间划分和按年份报告做不到；相邻交易日的相关性无法处理，只公布逐日结果。"),
+            "can_do": "流程已经固定，换上多年数据即可按时间划分重跑。", "status": "partial"},
+        "预警准确率": {
+            "now": (f"预警试点按课题口径报告了各名单的提前发现率，最高的不到 {int(max(max(m.values()), max(c.values())) * 100) + 1}%，远低于 80%；"
+                    "同一时期整个股票池里随机取的期望也只有百分之一到三。80% 的目标本试点不评估：样本只有一个月，候选方法也不是训练出来的模型。"),
+            "can_do": "命中率取决于急跌有多常见和每天预警多少只，应当与基准在同等数量下一起报告，试点已按这个格式给出。", "status": "missing"},
+        "交付成果": {
+            "now": "已生成 2026 年 7 月的多日急跌事件库、8 个预警日的每日预警名单和两份基准名单、与基准的对比、驱动因素归并和风险说明样例，文件可在预警试点页下载。没有逐年结果和稳健性检验。",
+            "can_do": "文件格式已定，换上多年数据即可生成全样本的成果。", "status": "partial"},
+    }
+    out = []
+    for row in rows:
+        out.append({**row, **changes.get(row["topic"], {})})
+    missing = set(changes) - {row["topic"] for row in rows}
+    if missing:
+        raise ValueError(f"requirement rows not found: {sorted(missing)}")
+    return out
+
+
 def build():
     index = json.loads((ROOT / "data/attribution/index.json").read_text(encoding="utf-8"))
     composition, tested = makeup(index), tests(index)
@@ -146,10 +228,13 @@ def build():
     numbers = {"sample": {"stocks": len(codes), "dates": len(index["summary"]["dates"]), "beijing": sum(code[0] in "489" for code in codes)},
                "market_share": market_share, "top_dates_share": composition["top_dates_share"]}
     chain = index["metadata"]["supply_chain"]
+    pilot = pilot_numbers()
     document = {
         "schema_version": 1, "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "attribution_version": index["metadata"]["version"], "numbers": numbers,
-        "updates": [
+        "updates": ([{"date": "2026-12-07", "title": "预警试点：课题说明里现有数据能做的部分",
+                      "text": (f"新增预警试点页。按课题说明建了多日急跌事件库、两种跌幅门槛、起跌日、收盘前确定的每日名单和两份基准名单，在 {pilot['days']} 个预警日上做了等量比较、方向检查、漏报统计、驱动因素归并和风险说明样例。"
+                               f"主口径下两种候选方法的提前发现率是 {pilot['main']['own']:.2%} 和 {pilot['main']['cross']:.2%}，从尚未走弱的股票里随机取的期望是 {pilot['main']['strong_pool']:.2%}。样本只有一个月，这是程序与口径的试点，不是对方法的检验。")}] if pilot else []) + [
             {"date": "2026-12-07", "title": "对照预警研究的课题说明，列出现状与可做的更新", "text": "本页新增。课题要研究的是：在股票尚未明显走弱、持有人仍能卖出时，提前指出它在未来几周更可能急跌，并与两个简单基准在同等预警数量下比较。早于起跌日至少 5 个交易日，是认定“提前发现”的三项条件之一。"},
             {"date": "2026-12-02", "title": "归因系统版本 3：检验上下游与开盘前信号",
              "text": f"接入披露的上市客户与供应商关系 {chain['pairs_in_sample']:,} 对，覆盖 {chain['stocks_with_partner']:,} 只样本股。规则在看结果之前写定，含基准在内的 {tested['tested']} 项检验中，{'没有一项' if not tested['admitted'] else str(tested['admitted']) + ' 项'}达到计入标准。"},
@@ -157,17 +242,23 @@ def build():
             {"date": "2026-11-12", "title": "归因系统版本 2：细分同行", "text": "采用申万行业分类的公开文件，收益分解增加细分同行一层，同行集中异动计为联动原因。"},
         ],
         "makeup": composition, "tests": tested, "earlier_warning": EARLIER_WARNING,
-        "requirements": requirements(numbers),
-        "doable_now": [
+        "requirements": with_pilot(requirements(numbers), pilot), "pilot": pilot,
+        "doable_now": ([
+            "用服务器上的全市场五分钟 K 线，把名单的截止时点从前一交易日收盘推到预警日收盘前的固定时刻（服务器目前连不上）。",
+            "请课题组确认试点自定的几项口径：“尚未明显走弱”的标准、起跌日规则、观察期长度、两种门槛的数值。",
+            "把公告与文章的分类特征按预警时点截断后做得更细，例如区分业绩预告的方向。",
+            "改进大跌日宏观背景的选取，按标题中的行情用语挑出当日的市场评述。",
+        ] if pilot else [
             "把预警名单改在收盘前的固定时点生成并存档，特征只用到那一刻。",
             "生成“历史波动率最高”和“近期跌幅最大”两份基准名单，与模型名单保持每日数量相同。",
             "写出多日窗口急跌、起跌日和“同一轮只计一次”的识别程序，先列事件清单，再核对预警。",
             "检查预警名单里随后大涨与大跌的比例，判断信号有没有方向。",
             "加入不含本股的同行流动性，做加入前后的对比。",
             "把归因证据归并到五类驱动因素，生成风险说明样例。",
-        ] + (["从样本中去掉北交所代码。"] if numbers["sample"]["beijing"] else []),
+        ]) + (["从样本中去掉北交所代码。"] if numbers["sample"]["beijing"] else []),
         "needs_data": [
             {"item": "多年的复权日行情，含已退市股票", "why": "事件门槛的校准、提前 5 个交易日的检验、按年份报告都依赖它。现有样本只有一个月。"},
+            {"item": "4 至 6 月的日行情或资金流向", "why": "预警试点的波动率只有 11 至 18 个日收益可用。补上前三个月，自适应门槛和“波动率最高”的基准才量得稳；这要向数据商另行报备后拉取。"},
             {"item": "历史时点的行业分类", "why": "避免用后来的行业归属解释以前的事件。"},
             {"item": "完整的供应链数据", "why": "现有关系多数披露于 2018 至 2020 年；“客户大幅波动、供应商跟随”的探索性发现需要在新数据上事先登记再检验。"},
             {"item": "财务与业绩预告数据", "why": "用于“基本面恶化”这一类驱动因素。"},

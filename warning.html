@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#4354b9">
+  <meta name="description" content="按预警研究的课题要求，用 2026 年 7 月的现有数据做的一次预警试点：急跌事件库、收盘前确定的每日名单、两份基准、提前发现的认定、方向检查与漏报统计。">
+  <title>市场事件归因系统 | 预警试点</title>
+  <link rel="stylesheet" href="assets/study.css?v=20261028-1"><link rel="stylesheet" href="assets/attribution.css?v=20261202-1"><link rel="stylesheet" href="assets/roadmap.css?v=20261207-1"><link rel="stylesheet" href="assets/warning.css?v=20261207-1"><script type="module" src="assets/warning.js?v=20261207-1"></script>
+</head>
+<body>
+  <a href="#warning-main" class="skip-link">跳到预警试点</a>
+  <header class="site-header">
+    <a class="brand" href="index.html" aria-label="市场事件归因系统首页"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 30 30"><path d="M5 9h6l5 11h9M20 15l5 5-5 5"/></svg></span><span>市场事件<strong>归因系统</strong></span></a>
+    <nav aria-label="主导航"><a href="index.html">事件归因</a><a href="evidence.html">历史事件证据</a><a href="demo.html">盘中回放</a><a href="#warning-main" class="nav-current">预警试点</a><a href="roadmap.html">进展与路线</a><a href="sources.html">数据接入</a></nav>
+    <span class="header-note"><i aria-hidden="true"></i>真实历史数据</span>
+  </header>
+  <main class="page-shell" id="warning-main" tabindex="-1">
+    <div class="page-intro"><div><h1>预警试点</h1><p>课题说明里用现有数据能做的部分：急跌事件库、每日预警名单、两份基准名单、提前发现的认定、方向检查、漏报统计和驱动因素归并。</p></div><div class="archive-period"><span>最近生成</span><strong id="warn-generated">—</strong><small>UTC</small></div></div>
+    <div class="scope-note"><span class="note-icon" aria-hidden="true">i</span><p>这是一次程序与口径的试点，不是对方法好坏的检验。样本只有 2026 年 7 月的 23 个交易日，能发预警的只有 8 天，观察期互相重叠，期间市场有过两次全面下跌。下面的数字不能读成“某种方法有效”或“无效”；课题说明里 80% 的准确率目标，本页不评估。</p><a href="#warn-bounds">边界</a></div>
+    <div id="warn-status" class="load-status" role="status" aria-live="polite">正在载入…</div>
+
+    <section class="sources-section" aria-labelledby="rules-heading">
+      <div class="method-title"><div><h2 id="rules-heading">做了什么</h2><p>全部规则和数值在看结果之前写定，没有拟合任何参数。方案和结果各由一位不带上下文的复核人检查过。</p></div><a href="docs/WARNING_PILOT.md" class="text-link">完整口径说明</a></div>
+      <div class="lead-table"><table id="warn-rules"><thead><tr><th>项目</th><th>本试点的做法</th></tr></thead><tbody>
+        <tr><td>预警日 T 与名单</td><td>7 月 8 日至 17 日共 8 个交易日。每天每份名单 100 只。名单只用 T 的前一交易日及以前的行情，公告截至 T 日 09:30，比课题要求的“收盘前”更早。名单先生成、存盘并记录哈希，之后才计算结果。</td></tr>
+        <tr><td>急跌</td><td>T 之后 10 个交易日内，任一段 3 个交易日的复权收盘跌幅超过门槛，窗口起点不早于 T 日收盘。相隔不超过 3 个交易日的越线日并为一轮下跌，一轮只计一次。</td></tr>
+        <tr><td>跌幅门槛</td><td>主口径：个股自适应门槛 = 2 × 日收益标准差 × √3，限制在 6% 至 20%，只用到 T 前一交易日的历史，T 日锁定。对照口径：全市场统一 10%。补充口径：单日跌幅超过 5%。</td></tr>
+        <tr><td>起跌日</td><td>首次越线日之前 10 个交易日里复权价最高的一天（并列取最晚）的下一个交易日。只用于事后判定。</td></tr>
+        <tr><td>提前发现</td><td>三项同时成立：起跌日比 T 晚至少 5 个交易日；T 之前尚未明显走弱（前 5 个交易日累计收益高于 −5%，且前一交易日收益高于 −3%）；T 日有成交且没有封在跌停价。</td></tr>
+        <tr><td>结果分类</td><td>每条预警只归一类，按先后次序：无法核实卖出、无法判定、提前发现、有急跌但不算提前、没有急跌。</td></tr>
+        <tr><td>两份基准</td><td>基准一：近期波动率最高（波动率只有 11 至 18 个日收益可用，量的是近期波动）。基准二：前 5 个交易日跌幅最大。另列两份基准加上“尚未走弱”筛选后的结果。</td></tr>
+        <tr><td>两个候选方法</td><td>方法甲只用本股信息：前一交易日价差相对此前的倍数、3 日主力净流出占比、盘口失衡的变化、近 5 日有无偏负面的重要公告，四项等权。方法乙再加两项不含本股的同行读数：细分同行的价差倍数中位数和净流出占比中位数。两者都只在尚未走弱的股票里排名。</td></tr>
+      </tbody></table></div>
+      <p class="small-note">这两种候选方法用的信号，是在归因系统已经用同一个月量过它们与下跌的关联之后挑的，两份基准没有经过这种挑选。所以即使候选方法的数字更高，也不能当作样本外的证据。</p>
+      <p id="warn-filing-note" class="small-note"></p>
+    </section>
+
+    <section class="sources-section" aria-labelledby="results-heading">
+      <div class="method-title"><div><h2 id="results-heading">各名单的结果</h2><p id="warn-results-note">每份名单 8 天共 800 条预警。</p></div><div class="spec-tabs" role="tablist" aria-label="跌幅门槛口径" id="warn-specs"></div></div>
+      <div class="lead-table"><table id="warn-results"></table></div>
+      <div id="warn-reading" class="reading"></div>
+    </section>
+
+    <section class="sources-section" aria-labelledby="days-heading">
+      <div class="method-title"><div><h2 id="days-heading">按预警日分开看</h2><p>每格是当天名单里“提前发现”的条数；最后两行是整个股票池里的条数和比例，相当于随机名单的期望。</p></div></div>
+      <div class="lead-table"><table id="warn-days"></table></div>
+      <p id="warn-days-note" class="small-note"></p>
+    </section>
+
+    <section class="sources-section" aria-labelledby="diff-heading">
+      <div class="method-title"><div><h2 id="diff-heading">名单之间的差</h2><p>提前发现率之差。8 个预警日的观察期大量重叠，从第一个观察期开始到最后一个结束只有 17 个交易日，容不下两个互不重叠的观察期，所以右边的范围只是按日重抽样的散布，不是置信区间。</p></div></div>
+      <div class="lead-table"><table id="warn-diff"></table></div>
+      <p id="warn-diff-note" class="small-note"></p>
+    </section>
+
+    <section class="sources-section" aria-labelledby="lead-heading">
+      <div class="method-title"><div><h2 id="lead-heading">能看多远，分不分得清方向</h2><p>左表把“起跌日比预警日晚几天”的要求放宽到 1 天、3 天，与 5 天并列。右表把观察期内出现同样幅度大涨的比例与急跌比例并排。</p></div></div>
+      <div class="two-tables"><div class="lead-table"><table id="warn-lead"></table></div><div class="lead-table"><table id="warn-direction"></table></div></div>
+      <p id="warn-lead-note" class="small-note"></p>
+    </section>
+
+    <section class="sources-section" aria-labelledby="events-heading">
+      <div class="method-title"><div><h2 id="events-heading">急跌事件库与漏报</h2><p>先不看任何预警，把 7 月的每一轮下跌列出来，再核对各名单。只有“有可能被提前发现”的事件计入分母：存在某个预警日，比起跌日早至少 5 个交易日，且当天该股在股票池里、尚未走弱、可以卖出。名单在这样的某一天含有该股，就算发现了这轮下跌；如果观察期内先有另一轮下跌，那条预警本身可能判为“不算提前”，所以另列一栏。</p></div><a href="data/warning/events.json" class="text-link">事件清单（JSON）</a></div>
+      <div id="warn-events-summary" class="reading"></div>
+      <div class="lead-table"><table id="warn-events"></table></div>
+    </section>
+
+    <section class="sources-section" aria-labelledby="drivers-heading">
+      <div class="method-title"><div><h2 id="drivers-heading">急跌由什么驱动</h2><p>对事件库里的每一轮下跌，在起跌日到首次越线日之间按固定规则打标签，可以多选。这是按规则归并的描述，不是因果。</p></div></div>
+      <div class="lead-table"><table id="warn-drivers"></table></div>
+      <p class="small-note">判定规则：市场情绪 = 期间全样本中位数收益累计不高于 −3%；流动性 = 任一日平均价差达到前 5 日中位数的 1.5 倍；基本面 = 期间或此前 5 个交易日内有业绩披露或风险警示类公告；交易踩踏 = 任一日主力或超大单重度净流出、成交量达前 5 日中位数 2 倍，或收于跌停价；政策监管 = 期间本行业监管报道标题偏负面，或期间及此前 5 个交易日内有政策影响、诉讼与监管问询类公告。没有市值数据，规模用成交额三分位代替。</p>
+      <details class="fold"><summary>按一级行业</summary><div class="lead-table"><table id="warn-drivers-industry"></table></div></details>
+    </section>
+
+    <section class="sources-section" aria-labelledby="sens-heading">
+      <div class="method-title"><div><h2 id="sens-heading">换一换数值</h2><p>只报告，不据此改动任何规则。</p></div></div>
+      <div class="lead-table"><table id="warn-sens"></table></div>
+    </section>
+
+    <section class="sources-section" aria-labelledby="viewer-heading">
+      <div class="method-title"><div><h2 id="viewer-heading">每日名单</h2><p>选一个预警日和一份名单，看当天的 100 只股票和事后结果。</p></div><a href="data/warning/lists.json" class="text-link">名单原始文件（JSON）</a></div>
+      <div class="viewer-controls"><label>预警日 <select id="warn-day"></select></label><label>名单 <select id="warn-list"></select></label><span id="warn-viewer-note" class="small-note"></span></div>
+      <div class="lead-table viewer-table"><table id="warn-viewer"></table></div>
+    </section>
+
+    <section class="sources-section" aria-labelledby="samples-heading">
+      <div class="method-title"><div><h2 id="samples-heading">风险说明样例</h2><p>从方法乙的名单里按固定次序取 3 条“提前发现”和 3 条“没有急跌”，用同一个模板写出当时已知的读数和事后结果。</p></div></div>
+      <div id="warn-samples" class="sample-grid"></div>
+    </section>
+
+    <section class="sources-section" id="warn-bounds" aria-labelledby="bounds-heading">
+      <div class="method-title"><div><h2 id="bounds-heading">边界</h2></div></div>
+      <ul class="limitation-list">
+        <li>样本只有一个月。没有训练期、验证期和测试期，没有按年份的结果，也没有退市股票。课题说明要求的这些检验设计，现有数据做不到。</li>
+        <li>8 个预警日不是 8 次独立的检验。提前发现的预警集中在 7 月 17 日和 20 日市场下跌之前的几天，大体上只对应一段行情。</li>
+        <li>名单用的是前一交易日及以前的行情，没有用预警日当天盘中的信息；全市场的五分钟数据在服务器上，目前取不到。</li>
+        <li>波动率只有 11 至 18 个日收益可用，其中 6 月的 6 个是日均价的变动，不是收盘价，也没有复权；变动超过当日涨跌停幅度的按除权剔除，小额分红带来的偏差剔不掉。</li>
+        <li>两种门槛都没有按“历史上发生急跌的观察期所占比例”校准；自适应门槛只用了波动率，没有用历史跌幅。</li>
+        <li>行业分类是 2026 年 7 月 31 日的快照，不是历史时点的分类。没有市值、基本面、指数和境外行情。</li>
+        <li>日收益用交易所参考前收盘计算，除权除息日照常计入；参考价与上一日末价相差超过 1% 的股票日另行计数。末价取自当日最后一笔快照。</li>
+        <li>驱动因素是按规则打的标签，一轮下跌可以有多个标签，不表示因果，也不表示各因素的贡献大小。</li>
+        <li>课题说明由合作方撰写，本页只转述其要求，以原文为准。</li>
+      </ul>
+    </section>
+    <footer class="site-footer"><span>市场事件归因系统 <span class="footer-separator">/</span> 预警试点</span><span>2026 年 7 月样本 <span class="footer-separator">/</span> 程序与口径的试点</span></footer>
+  </main>
+</body>
+</html>

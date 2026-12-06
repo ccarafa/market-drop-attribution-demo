@@ -2,7 +2,7 @@
 
 首页是事件归因工作台：对 2026 年 7 月每一个严格超过 2%、3% 或 5% 的日度异动（涨跌分别统计，共 66,128 个股票日），给出市场、行业、细分同行与个股特有的收益分解，以及按样本校准的原因概率。证据来自同期全市场公告元数据、财经文章元数据、同行与关联公司的同日表现、披露的上市客户与供应商关系和成交盘口指标；没有公开信息的事件归于成交与盘口本身。数据覆盖 **2026-07-01 至 2026-07-31，5,210 个股票代码、23 个日期、119,652 个股日**。
 
-[进入事件归因工作台](./index.html) · [归因方法](./docs/ATTRIBUTION_METHOD.md) · [历史事件证据页](./evidence.html) · [研究口径](./docs/REAL_DATA_METHOD.md) · [保留的盘中 Demo](./demo.html)
+[进入事件归因工作台](./index.html) · [归因方法](./docs/ATTRIBUTION_METHOD.md) · [历史事件证据页](./evidence.html) · [研究口径](./docs/REAL_DATA_METHOD.md) · [预警试点](./warning.html) · [进展与路线](./roadmap.html) · [保留的盘中 Demo](./demo.html)
 
 ## 事件归因
 
@@ -15,6 +15,14 @@
 - 边界：全部数字是样本内经验关联，不是因果证明；公告与文章只展示标题、时间与来源链接，原始记录、凭证和供应商批量数据不进入本站。
 
 数据文件：`data/attribution/index.json`（元数据、校准表、股票字典）与 `data/attribution/events/YYYYMMDD-{2|3|5}.json`（按日期和阈值层级分片的事件、原因、证据与同行异动个股）。构建程序为 `tools/build_attribution.py`，输入为本地日汇总、私有证据目录、`tools/build_industry_map.py` 由公开分类文件生成的行业映射，以及 `tools/build_supply_chain_map.py` 由供应链工作簿生成的私有关系文件；`tools/diagnose_supply_chain.py` 输出上下游检验的全部计数与比值。详见归因方法文档。
+
+## 预警试点
+
+`warning.html` 按合作方的课题说明，用 2026 年 7 月的现有数据做了一次预警试点：多日窗口的急跌事件库（个股自适应门槛为主口径，统一门槛 10% 为对照，单日跌幅超过 5% 为补充），起跌日，只用预警日之前信息的每日名单，“近期波动率最高”和“近期跌幅最大”两份基准名单，每天各 100 只的等量比较，提前发现的认定（起跌日比预警日晚至少 5 个交易日、预警前尚未明显走弱、预警日可以卖出），方向检查，漏报统计，五类驱动因素的归并和风险说明样例。
+
+样本只有一个月，能发预警的只有 8 个交易日，观察期互相重叠。这是程序与口径的试点，不是对方法好坏的检验；课题说明里 80% 的准确率目标不在评估范围内。口径见 [docs/WARNING_PILOT.md](./docs/WARNING_PILOT.md)。
+
+数据文件在 `data/warning/`：`lists.json`（每个预警日的股票池与六份排名，先于结果生成并记录哈希）、`results.json`（全部表格）、`warnings.json`（每日名单与事后结果）、`events.json`（事件库）。构建程序为 `tools/build_warning_pilot.py`，规则在 `tools/warning_pilot.py`。
 
 ## 数据接入与凭证
 

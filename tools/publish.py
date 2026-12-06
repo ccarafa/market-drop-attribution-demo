@@ -33,6 +33,9 @@ BASE_FILES = [
     'tools/build_industry_map.py',
     'tools/build_supply_chain_map.py', 'tools/diagnose_supply_chain.py', 'tests/test_supply_chain.py', 'tests/test_chain.py',
     'roadmap.html', 'assets/roadmap.js', 'assets/roadmap.css', 'data/roadmap.json', 'tools/build_roadmap.py', 'tests/test_roadmap.py',
+    'warning.html', 'assets/warning.js', 'assets/warning.css', 'data/warning/lists.json', 'data/warning/results.json',
+    'data/warning/warnings.json', 'data/warning/events.json', 'tools/warning_pilot.py', 'tools/build_warning_pilot.py',
+    'tests/test_warning_pilot.py', 'tests/test_warning_build.py', 'tests/test_warning_data.py', 'docs/WARNING_PILOT.md',
 ]
 
 
@@ -140,7 +143,7 @@ def main() -> None:
     git('config', 'user.email', 'project@localhost')
     git('add', '--', *files)
     if git('diff', '--cached', '--quiet', check=False).returncode:
-        git('commit', '-m', 'Add progress-and-roadmap page: recent updates, attribution make-up and early-warning requirements against the present state\n\n'
+        git('commit', '-m', 'Add early-warning pilot: multi-day sharp-fall events, lists fixed before outcomes, two baselines at equal counts, early-detection classification\n\n'
             'Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>')
     git('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', 'origin', 'HEAD:main')
     commit = git('rev-parse', 'HEAD').stdout.strip()
