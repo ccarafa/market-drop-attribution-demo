@@ -26,7 +26,7 @@ TOLERANCE = 1e-12
 
 
 def asset_hashes():
-    files = [ROOT / PAGE, ROOT / 'sources.html', ROOT / 'data/sources.json', ROOT / 'data/attribution/index.json',
+    files = [ROOT / PAGE, ROOT / 'sources.html', ROOT / 'roadmap.html', ROOT / 'data/roadmap.json', ROOT / 'data/sources.json', ROOT / 'data/attribution/index.json',
              *sorted((ROOT / 'assets').glob('*.js')), *sorted((ROOT / 'assets').glob('*.css')),
              *sorted((ROOT / 'data/attribution/events').glob('*.json'))]
     return {file.relative_to(ROOT).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest() for file in files}
@@ -404,6 +404,35 @@ def exercise():
     wait("window.attributionSources?.data && document.querySelector('#sources-status').hidden")
     assert js('document.documentElement.scrollWidth<=window.innerWidth+1')
     screenshot('sources-desktop')
+
+    # The progress-and-roadmap page renders every requirement, the make-up adds to one, and the published tests match the index.
+    roadmap = js("[...document.querySelectorAll('a[href]')].find(el=>el.getAttribute('href').split('?')[0]==='roadmap.html')?.href")
+    assert roadmap and urlsplit(roadmap).netloc == site_origin
+    cdp('Page.navigate', {'url': roadmap})
+    wait("window.attributionRoadmap?.data && document.querySelector('#roadmap-status').hidden")
+    plan = js('window.attributionRoadmap.data')
+    assert len(plan['requirements']) == 14 and js("document.querySelectorAll('#roadmap-table .requirement').length") == 14
+    assert all(r['status'] in ('done', 'partial', 'missing') and r['asks'] and r['now'] and r['can_do'] and r['needs'] for r in plan['requirements'])
+    assert abs(plan['makeup']['total'] - 1) < 1e-4 and plan['makeup']['events'] == summary['strict_down5_events']
+    assert js("document.querySelectorAll('#roadmap-makeup [data-makeup]').length") == len(plan['makeup']['rows'])
+    assert js("document.querySelectorAll('#roadmap-tests tr[data-test]').length") == len(plan['tests']['rows']) + 1
+    for row in plan['tests']['rows']:   # the page repeats the published calibration, it does not restate it from memory
+        tag = {'lead_chain_filing': ('neg', 'pos')}.get(row['feature'], ('down', 'up'))
+        for side, key, name in (('down', 'down:0.05', tag[0]), ('up', 'up:0.05', tag[1])):
+            entry = index['calibration'][key]['features'][row['feature'] + ':' + name]
+            assert row[side]['credit'] == entry['credit_ratio'] and row[side]['admitted'] == bool(entry.get('admitted')), (row['feature'], side)
+    assert plan['tests']['admitted'] == sum(bool(e.get('admitted')) for t in index['calibration'].values() for f, e in t['features'].items()
+                                            if f.split(':')[0].startswith(('chain_', 'lead_', 'news_fine')))
+    text = js('document.body.innerText')
+    assert '至少 5 个交易日' in text and '样本内' in text and '以原文为准' in text
+    assert js('document.documentElement.scrollWidth<=window.innerWidth+1')
+    screenshot('roadmap-desktop')
+    cdp('Emulation.setDeviceMetricsOverride', {'width': 390, 'height': 844, 'deviceScaleFactor': 1, 'mobile': True})
+    cdp('Page.reload', {'ignoreCache': True})
+    wait("window.attributionRoadmap?.data && document.querySelector('#roadmap-status').hidden")
+    assert js('document.documentElement.scrollWidth<=window.innerWidth+1')
+    screenshot('roadmap-mobile')
+    cdp('Emulation.setDeviceMetricsOverride', {'width': 1480, 'height': 1060, 'deviceScaleFactor': 1, 'mobile': False})
     return {
         'stock_days': summary['stock_days'], 'events_total': summary['events_total'],
         'strict_down5_events': summary['strict_down5_events'],
@@ -411,7 +440,7 @@ def exercise():
         'peer_block_matches_movers': 'passed', 'supply_chain_block': 'passed', 'pre_open_signals': 'passed', 'linked_company_article_shown': 'passed' if relation_seen else 'no linked company on the checked date',
         'date_shards': 'passed', 'export_matches_selection': 'passed',
         'loading_and_fetch_failure': 'passed', 'mobile_width': 390, 'mobile_layout': 'passed',
-        'sources_page_without_secrets': 'passed',
+        'sources_page_without_secrets': 'passed', 'roadmap_page': 'passed',
     }
 
 

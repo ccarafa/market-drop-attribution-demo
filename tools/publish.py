@@ -32,6 +32,7 @@ BASE_FILES = [
     '.github/workflows/data-sources-check.yml',
     'tools/build_industry_map.py',
     'tools/build_supply_chain_map.py', 'tools/diagnose_supply_chain.py', 'tests/test_supply_chain.py', 'tests/test_chain.py',
+    'roadmap.html', 'assets/roadmap.js', 'assets/roadmap.css', 'data/roadmap.json', 'tools/build_roadmap.py', 'tests/test_roadmap.py',
 ]
 
 
@@ -139,7 +140,7 @@ def main() -> None:
     git('config', 'user.email', 'project@localhost')
     git('add', '--', *files)
     if git('diff', '--cached', '--quiet', check=False).returncode:
-        git('commit', '-m', 'Add disclosed supply-chain partners, linked industries and pre-open signals; joint strata, placebo test, one weight per evidence family\n\n'
+        git('commit', '-m', 'Add progress-and-roadmap page: recent updates, attribution make-up and early-warning requirements against the present state\n\n'
             'Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>')
     git('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', 'origin', 'HEAD:main')
     commit = git('rev-parse', 'HEAD').stdout.strip()
